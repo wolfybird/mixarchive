@@ -8,6 +8,125 @@ import time
 
 from .util import APP_DIR, EXE, settings
 
+# YouTube's answer when it distrusts the connection (or the signed-in account), and its rate
+# limit: every video request then fails until it lifts, so a run stops at the first one. Retrying
+# other videos or other clients only adds requests while YouTube is watching.
+BOT_CHECK = re.compile(r"confirm (?:that )?you(?:.?re| are) not a bot|content isn.?t available, try again later", re.I)
+BROWSERS = ("firefox", "brave", "chrome", "chromium", "edge", "opera", "safari", "vivaldi", "whale")
+TEST_VIDEO = "jNQXAC9IVRw"        # "Me at the zoo": public since 2005, for `youtube --test`
+# yt-dlp's `-t sleep`: from `slow_from` videos in a batch on (settings.json), a long run stays
+# under YouTube's limits; smaller batches keep the quick pace
+QUICK = ["--sleep-requests", "0.5", "--sleep-interval", "1", "--max-sleep-interval", "4"]
+SLOW = ["--sleep-requests", "0.75", "--sleep-interval", "10", "--max-sleep-interval", "20"]
+SLOW_BETWEEN_MIXES = (10, 20)     # seconds, at random, before each mix of a slow run
+
+
+class Blocked(Exception):
+    """YouTube's bot check (or rate limit). Not a RuntimeError on purpose: code that skips one
+    unavailable video and carries on must not take this for that video being gone."""
+
+
+def sign_in(s=None):
+    """yt-dlp's cookie options for the spare account (`mixarchive youtube`), or []."""
+    s = s or settings()
+    if s.get("youtube_cookies_browser"):
+        return ["--cookies-from-browser", s["youtube_cookies_browser"]]
+    if s.get("youtube_cookies_file"):
+        return ["--cookies", s["youtube_cookies_file"]]
+    return []
+
+
+def signed_in_as(s=None):
+    """How yt-dlp signs in, in words ("" when it doesn't)."""
+    s = s or settings()
+    if s.get("youtube_cookies_browser"):
+        browser, _, profile = s["youtube_cookies_browser"].partition(":")
+        browser = browser.split("+")[0]
+        if browser == "firefox" and os.path.isabs(profile):   # its folder: <random>.<name>
+            profile = os.path.basename(profile.rstrip("\\/")).split(".", 1)[-1]
+        return f"{browser.capitalize()} profile {profile}"
+    if s.get("youtube_cookies_file"):
+        return f"cookies file {s['youtube_cookies_file']}"
+    return ""
+
+
+def firefox_profiles():
+    """{profile name: its folder} from Firefox's profiles.ini (what about:profiles lists)."""
+    import configparser
+    roots = ([os.path.expandvars(r"%APPDATA%\Mozilla\Firefox")] if os.name == "nt" else
+             [os.path.expanduser("~/Library/Application Support/Firefox"),
+              os.path.expanduser("~/.config/mozilla/firefox"), os.path.expanduser("~/.mozilla/firefox")])
+    found = {}
+    for root in roots:
+        ini = configparser.RawConfigParser()
+        try:
+            ini.read(os.path.join(root, "profiles.ini"), encoding="utf-8")
+        except (configparser.Error, UnicodeDecodeError):
+            continue
+        for sec in ini.sections():
+            if sec.startswith("Profile") and ini.has_option(sec, "Name") and ini.has_option(sec, "Path"):
+                path = ini.get(sec, "Path")
+                if ini.get(sec, "IsRelative", fallback="1") == "1":
+                    path = os.path.join(root, *path.split("/"))
+                found.setdefault(ini.get(sec, "Name"), os.path.normpath(path))
+    return found
+
+
+def browser_spec(spec):
+    """Check `--browser BROWSER:PROFILE` and turn a Firefox profile's name into its folder (yt-dlp
+    wants the folder). A browser with no profile is refused: yt-dlp would read its newest or
+    default profile, most likely the main account's. Raises ValueError with what to do."""
+    head, _, profile = spec.strip().partition(":")
+    browser = head.split("+")[0].lower()
+    if browser not in BROWSERS:
+        raise ValueError(f"{browser or spec!r} isn't a browser yt-dlp reads cookies from ({', '.join(BROWSERS)})")
+    if not profile:
+        raise ValueError(f"name the profile the spare account is signed in to, e.g. {browser}:youtube. On its own "
+                         f"yt-dlp would read {browser}'s newest or default profile: most likely your main account")
+    if browser == "firefox":
+        name, sep, container = profile.partition("::")
+        if not os.path.isabs(name):
+            profiles = firefox_profiles()
+            match = profiles.get(name) or next((p for n, p in profiles.items() if n.lower() == name.lower()), None)
+            if not match:
+                raise ValueError(f"Firefox has no profile called {name!r} (it has: {', '.join(profiles) or 'none'}). "
+                                 f"Make one in about:profiles and sign in to YouTube there with the spare account")
+            name = match
+        if not os.path.isdir(name):
+            raise ValueError(f"{name} isn't there: is that Firefox profile still around?")
+        profile = name + sep + container
+    return f"{head.lower()}:{profile}"
+
+
+SPARE_ACCOUNT = """\
+  Sign yt-dlp in with a SPARE YouTube account, never your main one: YouTube can flag or close an
+  account that's used this way. Any free account works; no YouTube Premium needed.
+    1. In Firefox, open about:profiles and Create a New Profile (e.g. youtube). Launch it and sign
+       in to YouTube there with the spare account. Use that profile only for this.
+    2. mixarchive youtube --browser firefox:youtube
+    3. mixarchive youtube --test     (one request, to see whether YouTube lets it in)
+  Or a cookies.txt file: mixarchive youtube --cookies FILE. Stop signing in: --off.
+  In the app: Add sources > YouTube sign-in."""
+
+
+def help_sign_in(signed_in=""):
+    """What to do when YouTube asks for the bot check: shown by the CLI and the app."""
+    if signed_in:
+        return (f"   It's asking the signed-in spare account too ({signed_in}). Leave it a few hours, or a day,\n"
+                f"   before fetching again: each try while it asks keeps the check on.\n"
+                f"   `mixarchive youtube --test` makes one request to see whether it has lifted.")
+    return ("   mixarchive stopped instead of retrying: each request while YouTube asks keeps the check on.\n"
+            "  - Wait: the check usually lifts by itself, often within hours to a few days.\n"
+            "  - Or:\n" + SPARE_ACCOUNT)
+
+
+def error_line(text):
+    """yt-dlp's last ERROR line, without the "ERROR: [youtube] <id>: " part (or the text's tail)."""
+    lines = [ln for ln in (text or "").splitlines() if ln.startswith("ERROR:")]
+    if not lines:
+        return (text or "").strip()[-300:]
+    return re.sub(r"^ERROR:\s*(\[[^\]]+\]\s*)?([\w-]{11}:\s*)?", "", lines[-1]).strip()
+
 # Opus 251 is full-band (~20 kHz); AAC 140 is low-passed at ~16 kHz.
 AUDIO_FORMAT = "251/140/bestaudio"
 # Some uploads (all of DFA's) answer 403 on every direct stream unless the request
@@ -72,13 +191,15 @@ def ffmpeg_location(s):
 def _run(args, check=False, log=None, total=None):
     """log: a file path to stream yt-dlp's output to (long batch runs); with total, an
     "  i/total singles" line goes to stdout as each video starts, counting the ones before
-    it as done (the GUI's progress bar), and total/total at the end."""
+    it as done (the GUI's progress bar), and total/total at the end. YouTube's bot check
+    raises Blocked (a batch is stopped at the first one)."""
     s = settings()
     env = dict(os.environ, PYTHONIOENCODING="utf-8")
     if os.path.dirname(s["ytdlp"]):      # deno sits beside it; never an empty entry (= cwd)
         env["PATH"] = os.path.dirname(s["ytdlp"]) + os.pathsep + env.get("PATH", "")
-    cmd = [s["ytdlp"], "--compat-options", "no-certifi"] + args
+    cmd = [s["ytdlp"], "--compat-options", "no-certifi", *sign_in(s)] + args
     if log:
+        blocked = None
         with open(log, "a", encoding="utf-8") as fh, subprocess.Popen(
                 cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env, stdin=subprocess.DEVNULL,
                 text=True, encoding="utf-8", errors="replace") as p:
@@ -86,6 +207,10 @@ def _run(args, check=False, log=None, total=None):
                 started = 0
                 for line in p.stdout:
                     fh.write(line)
+                    if BOT_CHECK.search(line):    # the rest of the batch would get the same answer
+                        blocked = error_line(line)
+                        p.kill()
+                        break
                     if total and "Extracting URL" in line:   # one per video in the batch file
                         print(f"    {min(started, total)}/{total} singles", flush=True)
                         started += 1
@@ -93,13 +218,17 @@ def _run(args, check=False, log=None, total=None):
             except BaseException:     # a full disk, Ctrl+C: don't leave yt-dlp downloading on
                 p.kill()
                 raise
+        if blocked:
+            raise Blocked(blocked)
         if total:
             print(f"    {total}/{total} singles", flush=True)
         return p
     r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8",
                        errors="replace", env=env)
+    if BOT_CHECK.search(r.stderr or ""):
+        raise Blocked(error_line(r.stderr))
     if check and r.returncode:
-        raise RuntimeError(f"yt-dlp failed ({r.returncode}): {r.stderr.strip()[-400:]}")
+        raise RuntimeError(f"yt-dlp failed ({r.returncode}): {error_line(r.stderr)}")
     return r
 
 
@@ -188,7 +317,8 @@ def download_audio(video_id, dest_noext, attempts=4):
     """Best original audio stream, remuxed without re-encoding (.opus or .m4a),
     with the thumbnail embedded. Returns the written path. YouTube intermittently
     answers 403 for a stream URL; a fresh try with the default client usually works
-    (other clients often lack formats without PO tokens), so `tv` is the last resort."""
+    (other clients often lack formats without PO tokens), so `tv` is the last resort.
+    YouTube's bot check isn't retried: it raises Blocked at once."""
     s = settings()
     clients = [None, POT_CLIENT, None, "tv"]
     for i in range(attempts + 1):
@@ -214,12 +344,22 @@ def download_audio(video_id, dest_noext, attempts=4):
     return hits[0]
 
 
-def download_batch(video_ids, dest_dir, info_dir, log, fmt=AUDIO_FORMAT, client=None):
+def slow(n, s=None):
+    """Whether a batch of n videos gets the slow pace (settings.json's slow_from; 0 = never)."""
+    first = int((s or settings()).get("slow_from") or 0)
+    return bool(first) and n >= first
+
+
+def download_batch(video_ids, dest_dir, info_dir, log, fmt=AUDIO_FORMAT, client=None, slow_pace=None):
     """Many single-track videos in one yt-dlp session: best original audio (no
     re-encode, thumbnail embedded) as <dest>/<title> [<id>].<ext>, plus
     <info_dir>/<id>.info.json. Unavailable videos are skipped (re-run to retry);
-    the sleeps keep a long run under YouTube's rate limits."""
+    the sleeps keep a long run under YouTube's rate limits (slow_pace: the long sleeps,
+    by default from settings.json's slow_from videos on). YouTube's bot check stops
+    the batch (Blocked)."""
     s = settings()
+    if slow_pace is None:
+        slow_pace = slow(len(video_ids), s)
     os.makedirs(dest_dir, exist_ok=True)
     todo = os.path.join(info_dir, "_batch.txt")
     os.makedirs(info_dir, exist_ok=True)
@@ -228,13 +368,24 @@ def download_batch(video_ids, dest_dir, info_dir, log, fmt=AUDIO_FORMAT, client=
     args = ["-f", fmt, "-x", "--embed-thumbnail", "--convert-thumbnails", "jpg", *ffmpeg_location(s),
             "--write-info-json", "--no-write-comments", "--no-overwrites", "--ignore-errors",
             "--retries", "10", "--extractor-retries", "5", "--newline", "--no-progress",
-            "--sleep-requests", "0.5", "--sleep-interval", "1", "--max-sleep-interval", "4",
+            *(SLOW if slow_pace else QUICK),
             "-o", os.path.join(dest_dir, "%(title).120B [%(id)s].%(ext)s"),
             "-o", "infojson:" + os.path.join(info_dir, "%(id)s"),
             "-a", todo]
     if client:
         args += ["--extractor-args", f"youtube:player_client={client}"]
     return _run(args, log=log, total=len(video_ids)).returncode
+
+
+def test_sign_in():
+    """One request for a public video, signed in as set up: (True, its title) or (False, why)."""
+    try:
+        r = _run(["--no-warnings", "--print", "%(title)s", "--", TEST_VIDEO])
+    except Blocked as e:
+        return False, f"YouTube still asks to confirm it's not a bot ({str(e)[:90]})"
+    if r.returncode:
+        return False, error_line(r.stderr)
+    return True, r.stdout.strip()
 
 
 def stream_url(video_id, fmt="bv*[height<=720][vcodec^=avc1]"):

@@ -19,7 +19,7 @@ from collections import Counter
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
-from . import rbxml, singles, skins
+from . import rbxml, singles, skins, yt
 from .collection import Collection, library, library_root
 from .util import APP_DIR, NO_WINDOW, console_python, reinstall_hint, rekordbox_running, save_setting
 
@@ -33,7 +33,7 @@ PAGES = {"/": ("gui.html", "text/html"), "/music": ("gui_music.html", "text/html
          "/hybrid": ("gui_hybrid.html", "text/html"), "/skin.js": ("gui_skin.js", "text/javascript"),
          "/progress.js": ("gui_progress.js", "text/javascript")}
 COMMANDS = {"add", "update", "run", "resolve", "tracklists", "fetch", "art", "split", "status",
-            "verify", "rbsync", "files", "merge", "list", "monitor"}
+            "verify", "rbsync", "files", "merge", "list", "monitor", "youtube"}
 MONITOR_REPORT = os.path.join(APP_DIR, "cache", "monitor", "report.json")    # rbmonitor.py writes it
 REKORDBOX_EXE = (r"C:\Program Files\Pioneer\rekordbox *\rekordbox.exe" if os.name == "nt"
                  else "/Applications/rekordbox */rekordbox.app")
@@ -153,7 +153,12 @@ def overview():
             out.append(collection_info(name, root))
         except Exception as e:      # a half-made collection shouldn't hide the others
             out.append({"name": name, "root": root, "error": str(e)})
-    return {"collections": out, "library_root": library_root(), "rekordbox_running": rekordbox_running()}
+    try:            # the spare YouTube account yt-dlp signs in with, and Firefox's profiles to pick from
+        youtube = {"signed_in": yt.signed_in_as(), "firefox_profiles": sorted(yt.firefox_profiles())}
+    except Exception:
+        youtube = {"signed_in": "", "firefox_profiles": []}
+    return {"collections": out, "library_root": library_root(), "rekordbox_running": rekordbox_running(),
+            "youtube": youtube}
 
 
 def journals():
