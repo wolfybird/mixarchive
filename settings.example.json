@@ -4,5 +4,9 @@
  "library_root": "",
  "usb_mirror": "",
  "stick_snapshots": "",
- "backups": []
+ "backups": [],
+ "youtube_cookies_browser": "",
+ "youtube_cookies_file": "",
+ "fetch_limit": 100,
+ "slow_from": 10
 }

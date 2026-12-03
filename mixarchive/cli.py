@@ -38,7 +38,7 @@ from .collection import Collection, known_video_ids, library, library_root, open
 from .split import (FORMATS, TAGGERS, export, gain_db, get_cover, measured, mix_folder,
                     plan, read_image, split_mix, track_name, write_manifest)
 from .util import (AUDIO_EXTS, has_pyrekordbox, load_json, mmss, norm, plain_letters, rekordbox_running,
-                   require_ffmpeg, safe_name, slug)
+                   require_ffmpeg, safe_name, save_json, slug)
 
 PICKS = "youtube-picks"      # where `add` puts single videos given no --to
 
@@ -99,7 +99,9 @@ def _classify(c, e, skip_re, elsewhere):
     """('track' | 'mix' | 'skip', reason) for a playlist entry."""
     cfg, dur, title = c.config, e["duration"], e.get("title") or ""
     if dur is None or title in ("[Deleted video]", "[Private video]"):
-        return "skip", "unavailable"
+        why = e.get("error") or ("deleted or private" if title in ("[Deleted video]", "[Private video]")
+                                 else "no details from YouTube")
+        return "skip", f"unavailable: {why[:120]}"
     if e["id"] in elsewhere:
         return "skip", f"archived in {elsewhere[e['id']]}"
     if dur < cfg["min_sec"]:
@@ -166,23 +168,40 @@ def cmd_list(a):
         print(f"{name:20} {root}")
 
 
+def _bot_checked(skip):
+    """A skip reason an older mixarchive saved that may really be YouTube's bot check, rate limit
+    or captcha: before 0.3.3 resolve saved the last 80 characters of yt-dlp's error (for these,
+    the tail of its sign-in hint or of its wiki link), and a pick that yt-dlp couldn't read was
+    plain "unavailable". Age-restricted and private videos left the same tail, so they get the
+    one more look too; then their reason is saved in full and they aren't looked at again."""
+    return skip == "unavailable" or (skip.startswith("unavailable:") and bool(
+        re.search(r"exporting-youtube-cookies|try-again-later|rate-limited|captcha", skip)
+        or yt.BOT_CHECK.search(skip)))
+
+
 def cmd_resolve(a):
     c = open_collection(a.collection)
     cfg = c.config["source"]
     known = {s["key"]: s for s in c.sources}
+    # before 0.3.3, YouTube's bot check got a video marked "unavailable" for good: look again
+    retry = {k for k, s in known.items() if s.get("kind") == "skip" and _bot_checked(s.get("skip", ""))}
     if c.playlists() or c.videos():
         elsewhere = known_video_ids(c.root) if c.config.get("skip_known") else {}
         skip_re = re.compile(c.config["skip_titles"], re.I) if c.config.get("skip_titles") else None
         rows = singles.read(c.p("tracks.csv"))
         offset, counts = 0, {}
         lists = [yt.playlist(url) for url in c.playlists()]
-        picks = [v for v in c.videos() if v not in known or a.force]
+        picks = [v for v in c.videos() if v not in known or v in retry or a.force]
+        again = retry & ({e["id"] for entries in lists for e in entries} | set(picks))
+        if again:                        # (ones no longer listed stay as they are)
+            print(f"  {len(again)} video(s) an older mixarchive marked unavailable, maybe during a YouTube "
+                  f"bot check: looking again, once")
         if picks:                        # single videos added with `add`: numbered after the lists
             pos = {v: n for n, v in enumerate(c.videos(), 1)}
             lists.append([{**e, "index": pos[e["id"]]} for e in yt.videos(picks)])
         for entries in lists:
             for e in entries:
-                if e["id"] in known and not a.force:
+                if e["id"] in known and e["id"] not in retry and not a.force:
                     continue
                 kind, why = _classify(c, e, skip_re, elsewhere)
                 counts[kind] = counts.get(kind, 0) + 1
@@ -193,8 +212,8 @@ def cmd_resolve(a):
                 if kind == "mix":
                     try:
                         info = _info(c, e["id"], a.force)
-                    except RuntimeError as err:     # listed, but removed / blocked here
-                        entry.update(kind="skip", skip=f"unavailable: {str(err)[-80:]}")
+                    except RuntimeError as err:     # listed, but removed / blocked here (not the bot check)
+                        entry.update(kind="skip", skip=f"unavailable: {yt.reason(str(err).split('): ', 1)[-1])[:120]}")
                         known[e["id"]] = entry
                         print(f'  skip {e["id"]}  unavailable  {e["title"]}')
                         continue
@@ -364,15 +383,59 @@ def _enrich_singles(c, a):
         print(f"  tracks.csv: {changed} singles updated from their metadata")
 
 
+_budget = []     # downloads this run may still make: settings.json's fetch_limit, across collections
+
+
+def _allowance(n):
+    """How many of n downloads this run may still make (fetch_limit), counting them as made."""
+    if not _budget:
+        from .util import settings
+        cap = int(settings().get("fetch_limit") or 0)
+        _budget.append(cap if cap > 0 else float("inf"))
+    take = int(min(n, _budget[0]))
+    _budget[0] -= take
+    return take
+
+
+def _fetch_limit():
+    from .util import settings
+    return int(settings().get("fetch_limit") or 0)
+
+
+def _failures(c):
+    """{video id: downloads in a row that failed}. Those go last in a fetch, so videos that keep
+    failing can't use up a run's fetch_limit before new ones get their turn."""
+    return load_json(c.p("fetch_failures.json"), {})
+
+
+def _tried(c, fails, ok=(), failed=()):
+    """Note which downloads worked and which failed again (see _failures)."""
+    changed = False
+    for v in ok:
+        changed |= fails.pop(v, None) is not None
+    for v in failed:
+        fails[v], changed = fails.get(v, 0) + 1, True
+    if changed:
+        save_json(c.p("fetch_failures.json"), fails)
+
+
 def cmd_fetch(a):
+    import random
+    import time
     c = open_collection(a.collection)
     old_dir = os.path.join(c.root, c.config["old_dir"])
-    failed = []
+    failed, later, fails = [], 0, _failures(c)
     # whose file each original is: a file another mix already has is never adopted or
     # downloaded over, even when the two titles normalize the same
     owner = {os.path.normcase(os.path.basename(s["original"])): s["key"] for s in c.sources if s.get("original")}
     todo = [s for s in _selected(c, a) if s.get("video_id")
             and not (c.original(s) and os.path.exists(c.original(s)) and not a.force)]
+    todo.sort(key=lambda s: fails.get(s["video_id"], 0))    # ones that keep failing last, else in order
+    singles_due = len({r["video_id"] for r in _singles(c, a)} - set(c.single_originals()))
+    slow, downloaded = yt.slow(len(todo) + singles_due), 0      # the pace for the whole fetch
+    if slow and todo:
+        print(f"  {len(todo)} mixes: {yt.SLOW_BETWEEN_MIXES[0]}-{yt.SLOW_BETWEEN_MIXES[1]} s apart "
+              f"(slow_from in settings.json), to stay under YouTube's limits")
     for i, s in enumerate(todo, 1):
         vid = s["video_id"]
         print(f"  {i - 1}/{len(todo)} mixes")     # done so far: the GUI's progress bar reads these
@@ -385,18 +448,27 @@ def cmd_fetch(a):
                     and owner.get(os.path.normcase(f), s["key"]) == s["key"]]
         if existing and not a.force:           # already downloaded (e.g. by hand): adopt it
             s["original"] = os.path.relpath(os.path.join(c.originals, existing[0]), c.root)
+            _tried(c, fails, ok=[vid])
             print(f"  adopted {existing[0]}")
         else:
             if any(owner.get(os.path.normcase(name + ext), s["key"]) != s["key"] for ext in (".opus", ".m4a")):
                 name = f"{name} [{vid}]"       # same title as another mix
+            if not _allowance(1):              # fetch_limit reached: the next run takes it
+                later += 1
+                continue
+            if slow and downloaded:
+                time.sleep(random.uniform(*yt.SLOW_BETWEEN_MIXES))
+            downloaded += 1
             print(f"  downloading {vid} -> {name}")
             try:
                 s["original"] = os.path.relpath(yt.download_audio(vid, os.path.join(c.originals, name)),
                                                 c.root)
             except RuntimeError as e:          # one bad download shouldn't stop the batch
                 failed.append(name)
+                _tried(c, fails, failed=[vid])
                 print(f"  !! {name}: {e}")
                 continue
+            _tried(c, fails, ok=[vid])
         owner[os.path.normcase(os.path.basename(s["original"]))] = s["key"]
         local = s.get("local_file") and os.path.join(c.config["source"].get("local_dir", ""), s["local_file"])
         if local and os.path.exists(local):
@@ -408,22 +480,32 @@ def cmd_fetch(a):
     if failed:
         print(f"  {len(failed)} download(s) failed - re-run fetch to retry: {', '.join(failed)}")
     have = c.single_originals()
-    todo = sorted({r["video_id"] for r in _singles(c, a)} - set(have))
+    todo = sorted({r["video_id"] for r in _singles(c, a)} - set(have), key=lambda v: (fails.get(v, 0), v))
     if todo:
-        print(f"  downloading {len(todo)} singles into {c.originals} (log: {c.p('fetch.log')})")
-        yt.download_batch(todo, c.originals, c.p("info"), c.p("fetch.log"))
+        n = _allowance(len(todo))
+        later += len(todo) - n
+        todo = todo[:n]
+    if todo:
+        print(f"  downloading {len(todo)} singles into {c.originals} (log: {c.p('fetch.log')})"
+              + ("; 10-20 s apart (slow_from in settings.json), to stay under YouTube's limits" if slow else ""))
+        yt.download_batch(todo, c.originals, c.p("info"), c.p("fetch.log"), slow_pace=slow)
         missing = [v for v in todo if v not in c.single_originals()]
         if missing and yt.pot_server():   # 403s: again via mweb with a PO token (Opus)
             print(f"  {len(missing)} failed - retrying with a PO token ({yt.POT_CLIENT} client)")
             yt.download_batch(missing, c.originals, c.p("info"), c.p("fetch.log"),
-                              client=yt.POT_CLIENT)
+                              client=yt.POT_CLIENT, slow_pace=slow)
             missing = [v for v in missing if v not in c.single_originals()]
         if missing:                       # still blocked: the HLS copy of AAC 140
             print(f"  {len(missing)} blocked - trying their HLS (AAC 128k) streams")
-            yt.download_batch(missing, c.originals, c.p("info"), c.p("fetch.log"), fmt=yt.HLS_FORMAT)
+            yt.download_batch(missing, c.originals, c.p("info"), c.p("fetch.log"), fmt=yt.HLS_FORMAT,
+                              slow_pace=slow)
             missing = [v for v in missing if v not in c.single_originals()]
+        _tried(c, fails, ok=[v for v in todo if v not in missing], failed=missing)
         print(f"  got {len(todo) - len(missing)} of {len(todo)} singles"
               + (f"; {len(missing)} failed - re-run fetch to retry" if missing else ""))
+    if later:
+        print(f"  {later} more video(s) wait for the next run: this run's limit is {_fetch_limit()} "
+              f"downloads (fetch_limit in settings.json; 0 = no limit), to stay under YouTube's limits")
 
 
 def cmd_art(a):
@@ -991,19 +1073,31 @@ def _run_args(name, jobs):
 
 def cmd_update(a):
     """Every collection (or the ones named), end to end: new uploads on their channels and
-    playlists and new picks are resolved, downloaded and split; then rbsync, unless
-    rekordbox is open (it says so) or --no-rbsync."""
+    playlists and new picks are resolved, downloaded and split; then rbsync (also when YouTube's
+    bot check stopped it early), unless rekordbox is open (it says so) or --no-rbsync."""
     names = a.collections or list(library())
-    failed = []
-    for n in names:
+    failed, blocked = [], None
+    for i, n in enumerate(names):
         print(f"===== {n}")
         try:
             _pipeline(_run_args(n, a.jobs))
+        except yt.Blocked as e:         # YouTube's bot check: the other collections would get it too
+            blocked, rest = e, len(names) - i - 1
+            print(f"  !! {n} stopped: YouTube refused" + (f"; {rest} more collection(s) wait for the next update"
+                                                          if rest else ""))
+            break
         except (Exception, SystemExit) as e:      # one bad collection shouldn't stop the rest
             failed.append(n)
             print(f"  !! {n} stopped: {e}")
     if failed:
         print(f"  {len(failed)} collection(s) stopped early: {', '.join(failed)} - re-run update for them")
+    _sync_update(a)     # what's done goes into rekordbox even after a bot check: rbsync doesn't ask YouTube
+    if blocked:
+        raise blocked
+
+
+def _sync_update(a):
+    """update's last step: rbsync, when it can run."""
     if a.no_rbsync:
         return
     if not has_pyrekordbox():
@@ -1076,6 +1170,78 @@ def _pipeline(a):
 def cmd_run(a):
     _pipeline(a)
     cmd_status(a)
+
+
+def cmd_youtube(a):
+    """Sign yt-dlp in to YouTube with a SPARE account, for when YouTube asks it to confirm it's not
+    a bot: the cookies come from a browser profile the spare account is signed in to (Firefox
+    works best on Windows) or from a cookies.txt file. Without options: how it's set up now."""
+    from .util import save_setting, settings
+    new, notes = {}, []
+    if a.off:
+        new = {"youtube_cookies_browser": "", "youtube_cookies_file": ""}
+    elif a.browser:
+        try:
+            spec = yt.browser_spec(a.browser)
+        except ValueError as e:
+            raise SystemExit(str(e))
+        new = {"youtube_cookies_browser": spec, "youtube_cookies_file": ""}
+        if not spec.startswith("firefox") and os.name == "nt":
+            notes.append("note: Chrome, Edge and the other Chromium browsers lock their cookies on Windows, and "
+                         "yt-dlp often can't read them. If --test says so, use a Firefox profile")
+    elif a.cookies:
+        path = os.path.abspath(os.path.expanduser(a.cookies.strip().strip('"')))
+        if not os.path.isfile(path):
+            raise SystemExit(f"{path}: no such file")
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            if "HTTP Cookie File" not in fh.readline():
+                notes.append("note: it doesn't start like a cookies.txt (Netscape format), which is what yt-dlp reads")
+        new = {"youtube_cookies_file": path, "youtube_cookies_browser": ""}
+    s = {**settings(), **new}
+    state = None
+    if a.test:          # before saving: a sign-in yt-dlp can't use would fail every run after it
+        who = yt.signed_in_as(s)
+        print(f"  one request to YouTube, {'signed in with ' + who if who else 'not signed in'} ...", flush=True)
+        state, words = yt.test_sign_in(s)
+        print(f"  {'ok: YouTube sent' if state == 'ok' else '!!'} {words}")
+        if state == "failed" and not a.off and new:
+            now = yt.signed_in_as()
+            print(f"  not saved: yt-dlp would fail like this on every run. It still "
+                  + (f"signs in with {now}" if now else "doesn't sign in"), flush=True)
+            for note in notes:
+                print("  " + note)
+            raise SystemExit(1)
+    for key, value in new.items():
+        save_setting(key, value)
+    if new:
+        who = yt.signed_in_as(s)
+        print(f"  yt-dlp now signs in with {'the cookies of ' if a.browser else ''}{who}" if who
+              else "  yt-dlp no longer signs in to YouTube")
+        for note in notes:
+            print("  " + note)
+    if state == "blocked" and new and not a.off:
+        print("  The sign-in works, but YouTube still asks: leave it a few hours before fetching again")
+    if state not in (None, "ok"):
+        raise SystemExit(1)
+    if not (new or a.test):
+        who = yt.signed_in_as()
+        print(f"  yt-dlp signs in with {who}" if who else "  yt-dlp doesn't sign in to YouTube")
+        print(yt.SPARE_ACCOUNT)
+
+
+def _blocked(e):
+    """YouTube's bot check, or a sign-in yt-dlp can't read, stopped the run: say so, and how to go on
+    (the app looks for the first line)."""
+    who = yt.signed_in_as()
+    if isinstance(e, yt.SignInFailed):
+        print(f"\n!! YouTube sign-in: yt-dlp can't read the cookies it signs in with ({who}), so every request "
+              f"would fail.\n   yt-dlp: {yt.reason(str(e))[:160]}\n"
+              f"   Is that Firefox profile (or cookies file) still there? Set it up again with `mixarchive youtube`,\n"
+              f"   or stop signing in: `mixarchive youtube --off`.", flush=True)
+    else:
+        print(f"\n!! YouTube bot check: YouTube is asking to confirm this isn't a bot, so it isn't sending videos.\n"
+              f"   yt-dlp: {yt.reason(str(e))[:160]}\n" + yt.help_sign_in(who), flush=True)
+    raise SystemExit(3)
 
 
 def main(argv=None):
@@ -1172,6 +1338,15 @@ def main(argv=None):
     p.add_argument(jobs[0], **jobs[1])
     p.set_defaults(fn=cmd_update)
 
+    p = sub.add_parser("youtube", help="sign yt-dlp in with a SPARE YouTube account, for YouTube's bot check")
+    g = p.add_mutually_exclusive_group()
+    g.add_argument("--browser", metavar="BROWSER:PROFILE",
+                   help="read the cookies of this browser profile, e.g. firefox:youtube (made in about:profiles)")
+    g.add_argument("--cookies", metavar="FILE", help="read them from a cookies.txt file (Netscape format)")
+    g.add_argument("--off", action="store_true", help="stop signing in")
+    p.add_argument("--test", action="store_true", help="make one request to YouTube to see whether it lets yt-dlp in")
+    p.set_defaults(fn=cmd_youtube)
+
     p = sub.add_parser("monitor", help="compare every copy of the library (rekordbox, files, backups, sticks) "
                        "and say where they disagree", add_help=False)
     p.add_argument("args", nargs=argparse.REMAINDER, help="--list CODE | --all | --deep | --stick DIR | --last")
@@ -1214,6 +1389,8 @@ def main(argv=None):
         require_ffmpeg()          # say how to get it, instead of a traceback halfway through
     try:
         a.fn(a)
+    except yt.Blocked as e:       # stop at once: every request while YouTube asks keeps the check on
+        _blocked(e)
     except FileNotFoundError:     # a program that isn't there: if it's ffmpeg, say how to get it
         require_ffmpeg()
         raise

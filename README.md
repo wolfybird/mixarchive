@@ -72,7 +72,8 @@ Your collections go in `Music\mixarchive` in your home folder unless you pick an
 
 **Updating:** `pipx upgrade mixarchive`. When YouTube changes something and downloads
 start failing, a newer yt-dlp is usually the fix, before a new mixarchive is out:
-`pipx runpip mixarchive install -U yt-dlp`.
+`pipx runpip mixarchive install -U yt-dlp`. If every download fails with "Sign in to confirm
+you're not a bot", a newer yt-dlp won't help: see [YouTube's bot check](#youtubes-bot-check-and-signing-in).
 
 ## Day to day
 
@@ -200,6 +201,9 @@ For working on mixarchive itself, or running it from a folder of its own:
    | `backups` | none | the backups `monitor` compares (see [Keeping tabs](#keeping-tabs-on-every-copy-monitor)) |
    | `openmpt123` | `tools\openmpt\openmpt123.exe` | only for MOD renders |
    | `library` | `library.json` | the list of collections (written by `add` / `init`) |
+   | `youtube_cookies_browser`, `youtube_cookies_file` | none | a **spare** YouTube account for yt-dlp (`mixarchive youtube` sets them; see [YouTube's bot check](#youtubes-bot-check-and-signing-in)) |
+   | `fetch_limit` | 100 | downloads per run, mixes and singles, across collections; the rest wait for the next run, and ones that keep failing go last (0 = no limit) |
+   | `slow_from` | 10 | from this many videos in one fetch, they're 10-20 s apart (0 = never) |
 
    An `rbvenv` (a second environment with pyrekordbox, from when it needed a newer Python
    than the rest) is still used if it's there; a new setup doesn't need one.
@@ -213,7 +217,8 @@ answer 403 unless the request carries a PO token; see yt-dlp's
 [PO Token Guide](https://github.com/yt-dlp/yt-dlp/wiki/PO-Token-Guide). If a bgutil
 provider is installed in `tools\bgutil-ytdlp-pot-provider` in mixarchive's own folder (see that project's own
 instructions), mixarchive starts it on 127.0.0.1 when a download needs one. Videos YouTube
-age-restricts need a signed-in account; mixarchive never signs in, so they're left out.
+age-restricts need a signed-in account: they're left out unless yt-dlp signs in with a spare
+one (see [YouTube's bot check](#youtubes-bot-check-and-signing-in)).
 
 ## Where things live
 
@@ -243,6 +248,7 @@ Every collection is one folder:
     info\<id>.info.json           yt-dlp metadata incl. top comments
     tracklists\<id>.txt           EDITABLE tracklist per mix - the source of truth for splits
     tracks.csv                    EDITABLE singles list (label channels)
+    fetch_failures.json           downloads that failed in a row (they go last; see fetch_limit)
     art\                          square 600x600 covers (<id>_main.jpg, <id>_<NN>.jpg)
     modules.csv, modules\, renders\   (opt-in MOD renders)
   split\
@@ -314,6 +320,48 @@ flat backdrop or in black bars, the sleeve is cropped out; otherwise the frame i
 Videos already archived in another collection are skipped as usual (`skip_known`).
 Single videos live in `collection.json` as `source.videos`.
 
+## YouTube's bot check and signing in
+
+When YouTube distrusts a connection, it answers every video request with "Sign in to confirm
+you're not a bot" (or, for its rate limit, "This content isn't available, try again later",
+or with a captcha). Listing a channel still works, but nothing downloads. A newer yt-dlp
+doesn't change that.
+
+**What mixarchive does:**
+- It **stops the run at the first one**, says so, and doesn't retry. Each request while YouTube
+  asks keeps the check on, and trying another video or another client is just another request.
+  `update` still syncs what the collections before it got into rekordbox. The app's classic
+  page (the default) opens *Add sources › YouTube sign-in*; the other designs show the message
+  in their console.
+- It **paces big runs**: from `slow_from` videos in one fetch (10), they're 10-20 s apart, as
+  yt-dlp's `-t sleep` preset does. A run downloads at most `fetch_limit` videos (100); the
+  rest wait for the next `update`. Downloads that keep failing go after the others, so they
+  can't use up a run.
+
+**What you can do:**
+- **Wait.** The check usually lifts by itself, often within hours to a few days.
+- **Sign yt-dlp in with a spare YouTube account. Never use your main one:** YouTube can flag or
+  close an account that's used this way. Any free account works; YouTube Premium isn't needed.
+  1. In Firefox, open `about:profiles` and **Create a New Profile** (e.g. *youtube*). Launch it
+     and sign in to YouTube there with the spare account. Use that profile only for this.
+  2. `mixarchive youtube --browser firefox:youtube` (or the app's *YouTube sign-in* card).
+  3. `mixarchive youtube --test` makes one request, to see whether YouTube lets it in.
+
+  The profile must be named: on its own, yt-dlp would read the browser's newest or default
+  profile, most likely your main account's, so mixarchive refuses `--browser firefox`. Chrome,
+  Edge and the other Chromium browsers lock their cookies on Windows, so yt-dlp often can't read
+  them; a Firefox profile works. A cookies.txt file (Netscape format) works too: `--cookies FILE`.
+  With `--test`, a new sign-in is saved only if yt-dlp can use it (the app's **Use it** always
+  tests). `mixarchive youtube` shows how it's set up; `--off` stops signing in.
+
+  If yt-dlp later can't read those cookies (the profile or the file is gone), runs stop with
+  `!! YouTube sign-in` instead of failing every video: set it up again, or `--off`.
+
+Before 0.3.3, a video whose details were asked for during a bot check was marked "unavailable"
+and never looked at again. `resolve` now looks at those once more. Age-restricted and private
+ones that 0.3.2 saved look the same, so they get the one more look too; after it, each keeps its
+reason.
+
 ## Tracklist files
 
 `_mixarchive\tracklists\<video id>.txt` - edit freely, then re-run `split`:
@@ -343,7 +391,8 @@ silent gaps (unmixed CDs: clustered silences within 30 s merge, longest wins; us
 there are exactly N-1 gaps) -> untimed lists.
 
 Downloads retry YouTube's intermittent 403s; a mix that still fails is skipped and listed so
-the rest of the batch finishes - just re-run `fetch`. As a last resort a download falls back
+the rest of the batch finishes - just re-run `fetch`. YouTube's bot check is the exception: it
+stops the run (see above). As a last resort a download falls back
 to the HLS copy of AAC 128k (format 234: same audio as 140, 16 kHz low-pass).
 
 ## Commands
@@ -362,6 +411,7 @@ to the HLS copy of AAC 128k (format 234: same audio as 140, 16 kHz low-pass).
 | `run NAME` | everything above in order |
 | `add LINK... [--to NAME] [--label L] [--genre G] [--name N] [--root DIR] [--run]` | add channels / playlists (new collections) or videos (youtube-picks) |
 | `update [NAME...] [--no-rbsync]` | `run` for every collection (or those named), then `rbsync` if rekordbox is closed |
+| `youtube [--browser BROWSER:PROFILE \| --cookies FILE \| --off] [--test]` | sign yt-dlp in with a spare YouTube account, for YouTube's bot check (above); with `--test`, saved only if yt-dlp can use it |
 | `files status \| audit \| verify \| relocate \| move \| flac \| undo \| flaccopy \| silence ...` | the files behind rekordbox's whole collection (below) |
 | `monitor [--list CODE] [--all] [--deep] [--stick DIR] [--last]` | compare every copy of the library (rekordbox, its files, the backups, the sticks) and say where they disagree (below) |
 | `gui [--port N] [--page NAME]` | the browser GUI (design: hybrid, radio, panel, music or classic) |
@@ -552,6 +602,31 @@ emulation, 50% stereo, 48 kHz; needs `openmpt123`) and **verifies each render's 
 against the mix's track** (+-12% / 20 s), trying alternates and marking `mismatch` instead
 of exporting a same-named different song.
 
+## Thanks
+
+mixarchive is built on other people's work, and wouldn't exist without it:
+- **[yt-dlp](https://github.com/yt-dlp/yt-dlp)** does every download and every channel and
+  playlist listing. Its maintainers keep it working as YouTube changes, so when downloads
+  break, a newer yt-dlp is the first thing to try. Its [EJS](https://github.com/yt-dlp/ejs)
+  scripts, run by [Deno](https://deno.com), answer YouTube's JavaScript challenges.
+- **[FFmpeg](https://ffmpeg.org)** does the audio work: decoding, cutting the mixes, measuring
+  loudness and encoding the tracks.
+- **[pyrekordbox](https://github.com/dylanljones/pyrekordbox)** opens rekordbox's encrypted
+  database, which `rbsync`, `files`, `merge` and `monitor` are built on.
+- [bgutil-ytdlp-pot-provider](https://github.com/Brainicism/bgutil-ytdlp-pot-provider) for PO
+  tokens, [mutagen](https://github.com/quodlibet/mutagen) for tags,
+  [Pillow](https://python-pillow.org) for cover art, [NumPy](https://numpy.org) for the silence
+  scan and for matching copies by ear, [pywebview](https://pywebview.flowrl.com) for the window
+  and [rekfix](https://github.com/wolfybird/rekfix) for the sticks' databases.
+- The [Internet Archive](https://archive.org) keeps the Winamp and Windows Media Player skins
+  the skin panel finds. Each skin is its artist's work; the default one is johnnyg0's.
+- [Modland](https://ftp.modland.com)'s module index and
+  [libopenmpt](https://lib.openmpt.org/libopenmpt/) for the MOD renders.
+- The fonts' designers: Inter, Inter Tight, JetBrains Mono and Space Mono in the GUI, and
+  Archivo and IBM Plex in the guide.
+
+Thank you to everyone who works on them.
+
 ## Buy us a coffee
 
 lots of hard work went into the making, testing and refining of these DJ tools. if you're able to
@@ -567,10 +642,12 @@ mixarchive is free software under the GNU General Public License, version 3 or (
 any later version (GPL-3.0-or-later, see [LICENSE](LICENSE)). It comes with no warranty.
 Releases up to 0.2.1 were published under the MIT licence.
 
-It installs and uses other projects under their own licences, notably yt-dlp (Unlicense), deno (MIT),
-bgutil-ytdlp-pot-provider (GPL-3.0), pyrekordbox (MIT), mutagen (GPL-2.0-or-later), Pillow
-(MIT-CMU), numpy (BSD-3-Clause), SQLAlchemy (MIT), sqlcipher3 (zlib) and pywebview
-(BSD-3-Clause); none of them is bundled here. The GUI's fonts
-(Inter, Inter Tight, JetBrains Mono, Space Mono, Fredoka, VT323; SIL Open Font Licence) load
-from Google Fonts, with system fonts as the fallback offline. Thanks to their authors, and to pyrekordbox in particular for making
-rekordbox's database reachable.
+The projects in [Thanks](#thanks) keep their own licences. pip installs these alongside
+mixarchive, which doesn't bundle any of them: yt-dlp (Unlicense), yt-dlp-ejs (Unlicense, MIT and ISC),
+deno (MIT), bgutil-ytdlp-pot-provider (GPL-3.0), pyrekordbox (MIT) with SQLAlchemy (MIT) and
+sqlcipher3 (zlib), mutagen (GPL-2.0-or-later), Pillow (MIT-CMU), numpy (BSD-3-Clause),
+pywebview (BSD-3-Clause) and rekfix (GPL-3.0-or-later). FFmpeg (LGPL or GPL, depending on the
+build) and libopenmpt (BSD-3-Clause) are installed separately. The fonts are under the SIL
+Open Font Licence and load from Google Fonts, with system fonts as the fallback offline.
+Skins keep their artists' own terms. The default skin is the one piece of someone else's work
+that ships inside mixarchive (see [GUI](#gui)).
