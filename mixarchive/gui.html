@@ -6,7 +6,7 @@
 <title>mixarchive</title>
 <script>
   // skin and light/dark before first paint: ?skin= / ?theme= (links, tests), else the last ones
-  // picked, else Bare and the system's light or dark
+  // picked, else the default skin and the system's light or dark
   (() => {
     const q = new URLSearchParams(location.search), html = document.documentElement;
     let skin = q.get("skin"), theme = q.get("theme"), backdrop = q.get("backdrop");
@@ -15,6 +15,7 @@
       theme = theme || localStorage.getItem("mixarchive-theme");
       backdrop = backdrop || localStorage.getItem("mixarchive-backdrop");
     } catch (e) { /* storage blocked */ }
+    if (skin === "burrow") skin = null;                   // Burrow is gone (0.3.2): its users get the default
     if (!skin) html.dataset.noSkin = "";                // nothing chosen yet: the default skin, once the page runs
     const picked = /^(winamp|wmp):(.+)$/.exec(skin || "");
     if (picked) {                                        // ?skin=winamp:<id> / wmp:<id>: that skin, for this visit
@@ -26,13 +27,13 @@
         for (const [k, v] of Object.entries(saved.tokens)) html.style.setProperty(k, v);
       } catch (e) { skin = "bare"; }
     }
-    html.dataset.skin = ["bare", "burrow", "field", "classic", "winamp", "wmp"].includes(skin) ? skin : "bare";
+    html.dataset.skin = ["bare", "field", "classic", "winamp", "wmp"].includes(skin) ? skin : "bare";
     html.dataset.backdrop = ["tile", "big", "off"].includes(backdrop) ? backdrop : "tile";
     if (theme === "light" || theme === "dark") html.dataset.theme = theme;
   })();
 </script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;600;700&family=Inter:wght@400;500;600&family=Inter+Tight:wght@400;600;800&family=JetBrains+Mono:wght@400;500;700&family=Space+Mono:wght@400;700&family=VT323&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Inter+Tight:wght@400;600;800&family=JetBrains+Mono:wght@400;500;700&family=Space+Mono:wght@400;700&display=swap">
 <style>
 /* A skin = these tokens, plus a few rules of its own further down ([data-skin=…]).
    Classic is the plain tokens; offline, the web fonts fall back to the system ones.
@@ -219,45 +220,6 @@ kbd { font: 12px var(--mono); background: var(--chip); padding: 1px 5px; border-
 [data-skin=bare] #console { border-top: 2px solid var(--line); }
 [data-skin=bare] #toast { border-left-width: 8px; box-shadow: none; }
 
-/* ---------------------------------------------------------------- Burrow: wood cheeks, candy keys, OLED */
-:root[data-skin=burrow] {
-  --bg: #2a2420; --panel: #1e1b18; --ink: #f3e9d2; --muted: #c4b89f; --line: #3a332d; --row-line: #2e2925;
-  --accent: #7fd8be; --accent-ink: #10241e; --good: #7fd8be; --warn: #f6d55c; --bad: #ff8f7a;
-  --chip: #2e2925; --code: #050607; --code-ink: #e8f7ff; --code-line: #2e3a42;
-  --font: "Fredoka", system-ui, sans-serif; --mono: "VT323", ui-monospace, Consolas, monospace;
-  --radius: 18px; --radius-ctl: 30px; --radius-pill: 30px; --bw: 0px;
-  --wood: repeating-linear-gradient(180deg, #6b4226 0 7px, #7a4c2c 7px 13px, #63391f 13px 22px, #84542f 22px 30px);
-}
-[data-skin=burrow] body { font-size: 15px; }
-[data-skin=burrow] main { background: var(--panel); border-style: solid; border-width: 0 26px; border-image: var(--wood) 1;
-  border-radius: 0; padding: 20px 26px; }
-[data-skin=burrow] header { background: var(--bg); }
-[data-skin=burrow] header h1 { font-size: 22px; font-weight: 700; }
-[data-skin=burrow] .step, [data-skin=burrow] .card { background: #25211d; }
-[data-skin=burrow] .step .n { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center;
-  font-weight: 700; font-size: 14px; color: #1e1b18; background: #f3e9d2; }
-[data-skin=burrow] .step:nth-child(1) .n { background: #7fd8be; } [data-skin=burrow] .step:nth-child(2) .n { background: #f49ac2; }
-[data-skin=burrow] .step:nth-child(3) .n { background: #f6d55c; } [data-skin=burrow] .step:nth-child(4) .n { background: #6ec1f0; }
-[data-skin=burrow] button.btn { background: #f3e9d2; color: #1e1b18; font-weight: 600; padding: 7px 16px;
-  box-shadow: 0 3px 0 #9c8f77; }
-[data-skin=burrow] button.btn:hover:not(:disabled) { filter: brightness(1.06); }
-[data-skin=burrow] button.btn:active:not(:disabled) { transform: translateY(2px); box-shadow: 0 1px 0 #9c8f77; }
-[data-skin=burrow] button.btn.primary { background: #7fd8be; color: #10241e; box-shadow: 0 3px 0 #3e8c76; }
-[data-skin=burrow] button.btn.danger { background: #f49ac2; color: #3a1022; box-shadow: 0 3px 0 #a9567d; }
-[data-skin=burrow] button.btn.armed { background: #e8664f; color: #fff; box-shadow: 0 3px 0 #9a3424; }
-[data-skin=burrow] #console .btn { background: #2e2925; color: var(--code-ink); box-shadow: none; }
-[data-skin=burrow] nav { border-bottom: 0; gap: 8px; }
-[data-skin=burrow] nav button { border-radius: 30px; border-bottom: 0; color: var(--muted); font-weight: 600; }
-[data-skin=burrow] nav button[aria-selected="true"] { background: #f6d55c; color: #1e1b18; }
-[data-skin=burrow] input[type=text], [data-skin=burrow] textarea, [data-skin=burrow] select { background: #2e2925; border-radius: 14px; }
-[data-skin=burrow] textarea { font-family: var(--font); font-size: 14px; }
-[data-skin=burrow] .stat { background: var(--code); color: var(--code-ink); border-radius: 10px; box-shadow: inset 0 0 0 2px #2e2925; }
-[data-skin=burrow] .stat .v { font: 32px/1 var(--mono); color: #7fd8be; }
-[data-skin=burrow] .stat .l { color: #8fb0c0; }
-[data-skin=burrow] #console pre { font-size: 17px; line-height: 1.2; }
-[data-skin=burrow] #console .bar code { font-size: 18px; }
-[data-skin=burrow] .kind { background: #3a332d; color: var(--ink); }
-
 /* ---------------------------------------------------------------- Field: grey body, keys, LCD */
 :root[data-skin=field] {
   --bg: #cfcfca; --panel: #e4e4e0; --ink: #1c1c1c; --muted: #50504b; --line: #bdbdb6; --row-line: #d0d0ca;
@@ -376,7 +338,7 @@ kbd { font: 12px var(--mono); background: var(--chip); padding: 1px 5px; border-
   <span class="muted small" id="libRoot"></span>
   <span class="skinpick" role="group" aria-label="Skin">Skin
     <span class="seg"><button type="button" data-skin="bare">Bare</button><button type="button" data-skin="field">Field</button></span>
-    <select id="skinMore" aria-label="More skins"><option value="">more…</option><option value="burrow">Burrow</option><option value="classic">Classic</option><option value="skins">Winamp &amp; WMP skins…</option></select></span>
+    <select id="skinMore" aria-label="More skins"><option value="">more…</option><option value="classic">Classic</option><option value="skins">Winamp &amp; WMP skins…</option></select></span>
   <button type="button" class="switch" id="theme" role="switch" aria-checked="false"><span class="track" aria-hidden="true"></span>Dark</button>
   <label class="skinpick">Design
     <select class="design" aria-label="Design" onchange="location.href = this.value + location.search"><option value="/">classic</option><option value="/hybrid">hybrid</option><option value="/radio">radio</option><option value="/panel">panel</option><option value="/music">music app</option></select><script>document.currentScript.previousElementSibling.value = location.pathname</script></label>
@@ -648,11 +610,11 @@ kbd { font: 12px var(--mono); background: var(--chip); padding: 1px 5px; border-
     if (imported && !current) menu.querySelector("[value=skins]").before(current = new Option("", "current"));
     if (!imported && current) current.remove();
     if (imported) current.textContent = `${s === "wmp" ? "WMP" : "Winamp"}${waName ? ": " + waName : " skin"}`;
-    menu.value = ["burrow", "classic"].includes(s) ? s : imported ? "current" : "";
+    menu.value = s === "classic" ? s : imported ? "current" : "";
     const dark = root.dataset.theme ? root.dataset.theme === "dark" : systemDark.matches;
-    $("#theme").setAttribute("aria-checked", String(s === "burrow" || (!imported && dark)));
-    $("#theme").disabled = s === "burrow" || imported;
-    $("#theme").title = s === "burrow" ? "Burrow comes in dark only" : imported ? "a Winamp or WMP skin brings its own colours" : "";
+    $("#theme").setAttribute("aria-checked", String(!imported && dark));
+    $("#theme").disabled = imported;
+    $("#theme").title = imported ? "a Winamp or WMP skin brings its own colours" : "";
     for (const b of $$("#backdrop button")) b.setAttribute("aria-pressed", String(b.dataset.backdrop === root.dataset.backdrop));
   }
   function clearSkin() {
@@ -673,7 +635,7 @@ kbd { font: 12px var(--mono); background: var(--chip); padding: 1px 5px; border-
   $("#skinMore").addEventListener("change", e => {
     const v = e.target.value;
     if (v === "skins") { showSkin(); openSkins(); }       // the skin stays until one is picked
-    else if (v === "burrow" || v === "classic") setSkin(v);
+    else if (v === "classic") setSkin(v);
     else showSkin();                                      // "more…": the menu goes back to the skin in use
   });
   for (const b of $$("#backdrop button")) b.addEventListener("click", () => {

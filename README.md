@@ -121,11 +121,11 @@ a progress bar shows the collection, the step and its count, with an estimate of
 left once the step reports a count.
 
 The classic page's header picks a **skin** and **light or dark**, both kept between runs:
-- **Bare** (the default): black and white with one acid accent;
+- **Bare**: black and white with one acid accent;
 - **Field**: grey panel, numbered keys, a green LCD; at night a dark body with a backlit
   LCD;
-- under *more…*: **Burrow** (wood cheeks, candy keys, a small OLED readout; dark only) and
-  **Classic** (the original look).
+- under *more…*: **Classic** (the original look);
+- until you pick one, the default skin (see below).
 
 The **Dark** switch overrides the system's light or dark setting. `?skin=NAME` and
 `?theme=light|dark` in the address override them for one visit.
