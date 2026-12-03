@@ -121,6 +121,14 @@ DEFAULTS = {
     "backups": [],
     "library": os.path.join(APP_DIR, "library.json"),
     "library_root": "",            # where a new library's collections go ("": ~/Music/mixarchive)
+    # YouTube sign-in for yt-dlp, with a SPARE account only (`mixarchive youtube` sets it up): a
+    # browser to read its cookies from ("firefox:PROFILE"), or a cookies.txt file; "" = none
+    "youtube_cookies_browser": "",
+    "youtube_cookies_file": "",
+    # downloads per run (mixes + singles, across collections; 0 = no cap), and the batch size
+    # from which videos are fetched 10-20 s apart (0 = never), to stay under YouTube's limits
+    "fetch_limit": 100,
+    "slow_from": 10,
 }
 
 
