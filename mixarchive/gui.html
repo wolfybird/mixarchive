@@ -417,6 +417,8 @@ kbd { font: 12px var(--mono); background: var(--chip); padding: 1px 5px; border-
       <h2>YouTube sign-in <span class="muted small">for when YouTube asks to confirm you're not a bot</span></h2>
       <p class="note warn" id="ytBlocked" hidden><b>YouTube stopped sending videos:</b> it's asking this connection to confirm it isn't a bot.
         mixarchive stopped instead of retrying, since each try keeps the check on. Wait a few hours (it usually lifts by itself), or sign in with a spare account below.</p>
+      <p class="note warn" id="ytBroken" hidden><b>The sign-in stopped working:</b> yt-dlp can't read the spare account's cookies, so mixarchive stopped.
+        Is that Firefox profile (or cookies file) still there? Pick it again below, or press <b>Stop signing in</b>.</p>
       <p id="ytNow"></p>
       <p class="small">Use a <b>spare</b> YouTube account, never your main one: YouTube can flag or close an account that's used this way.
         Any free account works; no YouTube Premium needed.</p>
@@ -1011,8 +1013,9 @@ kbd { font: 12px var(--mono); background: var(--chip); padding: 1px 5px; border-
         if (s.running) poll(); else {
           loadOverview();
           const out = $("#conOut").textContent;
-          if (/^!! YouTube bot check/m.test(out)) ytPrompt();
-          else if (/^\s+ok: YouTube sent/m.test(out)) $("#ytBlocked").hidden = true;
+          if (/^!! YouTube bot check/m.test(out)) ytPrompt("ytBlocked");
+          else if (/^!! YouTube sign-in/m.test(out)) ytPrompt("ytBroken");
+          else if (/^\s+(ok: YouTube sent|yt-dlp no longer signs in)/m.test(out)) ytPrompt(null);
           if (["rbsync", "files", "update", "merge"].includes((s.args || [])[0])) setTimeout(loadRb, 800);
           if ((s.args || [])[0] === "monitor") loadMonitor();
         }
@@ -1184,11 +1187,14 @@ kbd { font: 12px var(--mono); background: var(--chip); padding: 1px 5px; border-
       : "Not signed in: yt-dlp asks YouTube as a guest.";
     $("#ytProfiles").replaceChildren(...(y.firefox_profiles || []).map(n => new Option(n)));
   }
-  function ytPrompt() {          // a run hit YouTube's bot check: offer the spare-account sign-in
-    $("#ytBlocked").hidden = false;
+  function ytPrompt(note) {      // a run hit YouTube's bot check (ytBlocked) or a broken sign-in (ytBroken):
+    $("#ytBlocked").hidden = note !== "ytBlocked";     // open the sign-in card with that note; null: all clear
+    $("#ytBroken").hidden = note !== "ytBroken";
+    if (!note) return;
     show("add");
     $("#ytCard").scrollIntoView({ behavior: "smooth", block: "start" });
-    say("YouTube is asking for a bot check. Wait a few hours, or sign in with a spare account (Add sources).");
+    say(note === "ytBroken" ? "The YouTube sign-in stopped working: set it up again (Add sources)."
+      : "YouTube is asking for a bot check. Wait a few hours, or sign in with a spare account (Add sources).");
   }
   $("#ytUse").addEventListener("click", () => {
     const profile = $("#ytProfile").value.trim(), file = $("#ytFile").value.trim().replace(/^"|"$/g, "");
