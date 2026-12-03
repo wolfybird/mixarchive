@@ -4,14 +4,20 @@ import os
 import re
 import shutil
 import subprocess
+import threading
 import time
 
 from .util import APP_DIR, EXE, settings
 
-# YouTube's answer when it distrusts the connection (or the signed-in account), and its rate
-# limit: every video request then fails until it lifts, so a run stops at the first one. Retrying
-# other videos or other clients only adds requests while YouTube is watching.
-BOT_CHECK = re.compile(r"confirm (?:that )?you(?:.?re| are) not a bot|content isn.?t available, try again later", re.I)
+# YouTube's answer when it distrusts the connection (or the signed-in account), its rate limit and
+# its captcha: every video request then fails until it lifts, so a run stops at the first one.
+# Retrying other videos or other clients only adds requests while YouTube is watching.
+BOT_CHECK = re.compile(r"confirm (?:that )?you(?:.?re| are) not a bot|content isn.?t available,? try again later"
+                       r"|captcha challenge", re.I)
+# yt-dlp couldn't read the sign-in's cookies (a browser profile that's gone, a moved cookies file):
+# it fails every request the same way, so a run stops there too
+COOKIES_FAILED = re.compile(r"cookies? database|cookies file|failed to load cookies|decrypt with DPAPI|"
+                            r"containers\.json|firefox container|keyring|local state", re.I)
 BROWSERS = ("firefox", "brave", "chrome", "chromium", "edge", "opera", "safari", "vivaldi", "whale")
 TEST_VIDEO = "jNQXAC9IVRw"        # "Me at the zoo": public since 2005, for `youtube --test`
 # yt-dlp's `-t sleep`: from `slow_from` videos in a batch on (settings.json), a long run stays
@@ -24,6 +30,23 @@ SLOW_BETWEEN_MIXES = (10, 20)     # seconds, at random, before each mix of a slo
 class Blocked(Exception):
     """YouTube's bot check (or rate limit). Not a RuntimeError on purpose: code that skips one
     unavailable video and carries on must not take this for that video being gone."""
+
+
+class SignInFailed(Blocked):
+    """yt-dlp can't read the cookies `mixarchive youtube` set up: every request would fail."""
+
+
+def _refusal(line, signed_in):
+    """The exception for a line of yt-dlp's output after which every request would fail the same
+    way (Blocked, SignInFailed), or None. Only ERROR lines count: a title or a warning that says
+    the words isn't YouTube refusing."""
+    if not line.startswith("ERROR:"):
+        return None
+    if BOT_CHECK.search(line):
+        return Blocked(error_line(line))
+    if signed_in and COOKIES_FAILED.search(line):
+        return SignInFailed(error_line(line))
+    return None
 
 
 def sign_in(s=None):
@@ -127,6 +150,11 @@ def error_line(text):
         return (text or "").strip()[-300:]
     return re.sub(r"^ERROR:\s*(\[[^\]]+\]\s*)?([\w-]{11}:\s*)?", "", lines[-1]).strip()
 
+
+def reason(text):
+    """yt-dlp's reason for a video, without the sign-in hint it adds to some (". Use --cookies...")."""
+    return text.split(". Use --cookies")[0].strip()
+
 # Opus 251 is full-band (~20 kHz); AAC 140 is low-passed at ~16 kHz.
 AUDIO_FORMAT = "251/140/bestaudio"
 # Some uploads (all of DFA's) answer 403 on every direct stream unless the request
@@ -188,27 +216,31 @@ def ffmpeg_location(s):
     return ["--ffmpeg-location", d]
 
 
-def _run(args, check=False, log=None, total=None):
-    """log: a file path to stream yt-dlp's output to (long batch runs); with total, an
-    "  i/total singles" line goes to stdout as each video starts, counting the ones before
-    it as done (the GUI's progress bar), and total/total at the end. YouTube's bot check
-    raises Blocked (a batch is stopped at the first one)."""
-    s = settings()
+def _run(args, check=False, log=None, total=None, s=None):
+    """yt-dlp with args, signed in as s says (default: settings.json). log: a file path to stream
+    yt-dlp's output to (long batch runs); with total, an "  i/total singles" line goes to stdout
+    as each video starts, counting the ones before it as done (the GUI's progress bar), and
+    total/total at the end. Otherwise its output is returned (check: RuntimeError if it failed).
+    Either way yt-dlp is stopped at the first line after which every request would fail
+    (_refusal), so a batch or a list of videos never asks for the next one: YouTube's bot
+    check raises Blocked, cookies it can't read SignInFailed."""
+    s = s or settings()
     env = dict(os.environ, PYTHONIOENCODING="utf-8")
     if os.path.dirname(s["ytdlp"]):      # deno sits beside it; never an empty entry (= cwd)
         env["PATH"] = os.path.dirname(s["ytdlp"]) + os.pathsep + env.get("PATH", "")
-    cmd = [s["ytdlp"], "--compat-options", "no-certifi", *sign_in(s)] + args
+    signed_in = sign_in(s)
+    cmd = [s["ytdlp"], "--compat-options", "no-certifi", *signed_in] + args
+    pipes = dict(env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True, encoding="utf-8",
+                 errors="replace")
+    stop = None
     if log:
-        blocked = None
-        with open(log, "a", encoding="utf-8") as fh, subprocess.Popen(
-                cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env, stdin=subprocess.DEVNULL,
-                text=True, encoding="utf-8", errors="replace") as p:
+        with open(log, "a", encoding="utf-8") as fh, subprocess.Popen(cmd, stderr=subprocess.STDOUT, **pipes) as p:
             try:
                 started = 0
                 for line in p.stdout:
                     fh.write(line)
-                    if BOT_CHECK.search(line):    # the rest of the batch would get the same answer
-                        blocked = error_line(line)
+                    stop = _refusal(line, signed_in)
+                    if stop:                  # the rest of the batch would get the same answer
                         p.kill()
                         break
                     if total and "Extracting URL" in line:   # one per video in the batch file
@@ -218,15 +250,31 @@ def _run(args, check=False, log=None, total=None):
             except BaseException:     # a full disk, Ctrl+C: don't leave yt-dlp downloading on
                 p.kill()
                 raise
-        if blocked:
-            raise Blocked(blocked)
+        if stop:
+            raise stop
         if total:
             print(f"    {total}/{total} singles", flush=True)
         return p
-    r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8",
-                       errors="replace", env=env)
-    if BOT_CHECK.search(r.stderr or ""):
-        raise Blocked(error_line(r.stderr))
+    out, err = [], []
+    with subprocess.Popen(cmd, stderr=subprocess.PIPE, **pipes) as p:
+        reader = threading.Thread(target=lambda: out.extend(p.stdout), daemon=True)
+        reader.start()
+        try:
+            for line in p.stderr:     # its errors as they come: videos() asks for many in one call
+                err.append(line)
+                stop = _refusal(line, signed_in)
+                if stop:
+                    p.kill()
+                    break
+            p.wait()
+        except BaseException:
+            p.kill()
+            raise
+        finally:
+            reader.join()
+    if stop:
+        raise stop
+    r = subprocess.CompletedProcess(cmd, p.returncode, "".join(out), "".join(err))
     if check and r.returncode:
         raise RuntimeError(f"yt-dlp failed ({r.returncode}): {error_line(r.stderr)}")
     return r
@@ -261,11 +309,13 @@ def playlist(url):
 
 def videos(ids):
     """[{index, id, duration, channel, title}] for single videos, in order. Unavailable
-    ones come back with duration None (resolve skips them)."""
+    ones come back with duration None and yt-dlp's reason as error (resolve skips them)."""
     r = _run(["--ignore-errors", "--print", "%(id)s\t%(duration)s\t%(channel)s\t%(title)s", "--", *ids])
     got = {row["id"]: row for row in _rows(r.stdout, ["id", "duration", "channel", "title"])}
-    return [{**(got.get(v) or {"id": v, "duration": None, "channel": "", "title": "[Unavailable video]"}),
-             "index": n} for n, v in enumerate(ids, 1)]
+    why = {m.group(1): reason(m.group(2)) for m in re.finditer(r"^ERROR: \[youtube\] ([\w-]{11}): (.*)$",
+                                                               r.stderr, re.M)}
+    return [{**(got.get(v) or {"id": v, "duration": None, "channel": "", "title": "[Unavailable video]",
+                                "error": why.get(v, "")}), "index": n} for n, v in enumerate(ids, 1)]
 
 
 def list_title(url):
@@ -377,15 +427,19 @@ def download_batch(video_ids, dest_dir, info_dir, log, fmt=AUDIO_FORMAT, client=
     return _run(args, log=log, total=len(video_ids)).returncode
 
 
-def test_sign_in():
-    """One request for a public video, signed in as set up: (True, its title) or (False, why)."""
+def test_sign_in(s=None):
+    """One request for a public video, signed in as s says (default: as set up). ("ok", its title),
+    ("blocked", why) when YouTube still asks for the bot check, or ("failed", why): e.g. cookies
+    yt-dlp can't read, which would fail every run."""
     try:
-        r = _run(["--no-warnings", "--print", "%(title)s", "--", TEST_VIDEO])
+        r = _run(["--no-warnings", "--print", "%(title)s", "--", TEST_VIDEO], s=s)
+    except SignInFailed as e:
+        return "failed", str(e)
     except Blocked as e:
-        return False, f"YouTube still asks to confirm it's not a bot ({str(e)[:90]})"
+        return "blocked", f"YouTube still asks to confirm it's not a bot ({reason(str(e))[:90]})"
     if r.returncode:
-        return False, error_line(r.stderr)
-    return True, r.stdout.strip()
+        return "failed", reason(error_line(r.stderr))
+    return "ok", r.stdout.strip()
 
 
 def stream_url(video_id, fmt="bv*[height<=720][vcodec^=avc1]"):

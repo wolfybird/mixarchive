@@ -452,7 +452,8 @@ footer { border-top: 1px solid var(--line); padding-top: 22px; font-size: 13.5px
     <div><h4>rekordbox shows missing files</h4><p>Old split names vanish after a re-split. Use <em>File › Display All Missing Files</em> and remove them.</p></div>
     <div><h4>New collections land in the wrong folder</h4><p>New ones go next to the existing ones. Give <code>--root</code> on <code>add</code> to put one somewhere else, or <code>mixarchive move</code> to relocate it later.</p></div>
     <div><h4>A playlist on the stick shows the wrong tracks</h4><p>In rekordbox's view of the stick, delete that playlist from the stick and export it again, then check it on the player.</p></div>
-    <div><h4>Downloads stop working</h4><p>YouTube changes now and then, and yt-dlp catches up. Update it with <code>venv\Scripts\python -m pip install -U yt-dlp</code>.</p></div>
+    <div><h4>Downloads stop working</h4><p>YouTube changes now and then, and yt-dlp catches up. Update it with <code>venv\Scripts\python -m pip install -U yt-dlp</code> (installed with pipx: <code>pipx runpip mixarchive install -U yt-dlp</code>).</p></div>
+    <div><h4>"Sign in to confirm you're not a bot"</h4><p>YouTube is refusing downloads from your connection, and a newer yt-dlp won't change that. mixarchive stops at the first refusal. Wait a day or two, or sign yt-dlp in with a spare YouTube account, never your main one, on the <em>YouTube sign-in</em> card under Add sources. The README's bot check section has the steps.</p></div>
   </div>
 </section>
 
@@ -581,6 +582,7 @@ footer { border-top: 1px solid var(--line); padding-top: 22px; font-size: 13.5px
     <div><h4>What it doesn't do</h4><p>It doesn't analyze tracks or write the USB stick: rekordbox does both. It doesn't delete tracks from rekordbox's collection.</p></div>
     <div><h4>Not affiliated</h4><p>mixarchive is an independent project, not made or endorsed by AlphaTheta or Pioneer DJ. rekordbox, CDJ and XDJ are trademarks of their owners. It edits rekordbox's database with rekordbox closed and keeps a copy first, but keep your own backups too.</p></div>
     <div><h4>Your music, your responsibility</h4><p>Download and play only what you have the right to. YouTube's terms limit downloading, and playing music in public needs the licences that apply where you play.</p></div>
+    <div><h4>Thanks</h4><p>mixarchive is built on <a href="https://github.com/yt-dlp/yt-dlp">yt-dlp</a>, which does every download, on <a href="https://ffmpeg.org">FFmpeg</a> for the audio and on <a href="https://github.com/dylanljones/pyrekordbox">pyrekordbox</a> for rekordbox's database, with help from smaller libraries. The README's Thanks section lists them all.</p></div>
   </div>
 </section>
 
