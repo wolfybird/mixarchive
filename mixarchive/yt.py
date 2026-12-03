@@ -16,8 +16,10 @@ BOT_CHECK = re.compile(r"confirm (?:that )?you(?:.?re| are) not a bot|content is
                        r"|captcha challenge", re.I)
 # yt-dlp couldn't read the sign-in's cookies (a browser profile that's gone, a moved cookies file):
 # it fails every request the same way, so a run stops there too
-COOKIES_FAILED = re.compile(r"cookies? database|cookies file|failed to load cookies|decrypt with DPAPI|"
-                            r"containers\.json|firefox container|keyring|local state", re.I)
+COOKIES_FAILED = re.compile(r"cookies? database|cookies file|cookies\.sqlite|failed to load cookies|"
+                            r"decrypt with DPAPI|containers\.json|firefox container|keyring|local state", re.I)
+# ...one way it can: Firefox has the profile open, and Windows won't let yt-dlp copy its cookies.sqlite
+LOCKED = re.compile(r"permission denied|used by another process", re.I)
 BROWSERS = ("firefox", "brave", "chrome", "chromium", "edge", "opera", "safari", "vivaldi", "whale")
 TEST_VIDEO = "jNQXAC9IVRw"        # "Me at the zoo": public since 2005, for `youtube --test`
 # yt-dlp's `-t sleep`: from `slow_from` videos in a batch on (settings.json), a long run stays
@@ -65,8 +67,10 @@ def signed_in_as(s=None):
     if s.get("youtube_cookies_browser"):
         browser, _, profile = s["youtube_cookies_browser"].partition(":")
         browser = browser.split("+")[0]
-        if browser == "firefox" and os.path.isabs(profile):   # its folder: <random>.<name>
-            profile = os.path.basename(profile.rstrip("\\/")).split(".", 1)[-1]
+        if browser == "firefox" and os.path.isabs(profile):   # its folder: <random>.<name when made>
+            folder = os.path.normcase(os.path.normpath(profile.partition("::")[0]))
+            profile = next((n for n, p in firefox_profiles().items() if os.path.normcase(p) == folder),
+                           os.path.basename(folder).split(".", 1)[-1])     # renamed since: about:profiles' name
         return f"{browser.capitalize()} profile {profile}"
     if s.get("youtube_cookies_file"):
         return f"cookies file {s['youtube_cookies_file']}"
@@ -124,10 +128,12 @@ def browser_spec(spec):
 SPARE_ACCOUNT = """\
   Sign yt-dlp in with a SPARE YouTube account, never your main one: YouTube can flag or close an
   account that's used this way. Any free account works; no YouTube Premium needed.
-    1. In Firefox, open about:profiles and Create a New Profile (e.g. youtube). Launch it and sign
-       in to YouTube there with the spare account. Use that profile only for this.
-    2. mixarchive youtube --browser firefox:youtube
-    3. mixarchive youtube --test     (one request, to see whether YouTube lets it in)
+    1. In Firefox, open about:profiles and Create a New Profile (e.g. youtube). Launch it, sign in
+       to YouTube there with the spare account, then close that window: while it's open, yt-dlp
+       may not see the sign-in. Use that profile only for this.
+    2. mixarchive youtube --browser firefox:youtube --test
+       (one request to YouTube with it, then it's saved if yt-dlp can use it)
+    3. Later, mixarchive youtube --test checks the saved sign-in again.
   Or a cookies.txt file: mixarchive youtube --cookies FILE. Stop signing in: --off.
   In the app: Add sources > YouTube sign-in."""
 
@@ -141,6 +147,19 @@ def help_sign_in(signed_in=""):
     return ("   mixarchive stopped instead of retrying: each request while YouTube asks keeps the check on.\n"
             "  - Wait: the check usually lifts by itself, often within hours to a few days.\n"
             "  - Or:\n" + SPARE_ACCOUNT)
+
+
+NOT_SET_UP = ("  No spare account is set up yet, so that request wasn't signed in. Set one up first: in the app,\n"
+              "  pick its Firefox profile and press Use it, or `mixarchive youtube --browser firefox:NAME --test`.")
+
+
+def cookies_hint(why):
+    """What to do when yt-dlp can't read the sign-in's cookies (why: its error)."""
+    if LOCKED.search(why):
+        return ("Firefox seems to have that profile open, which can stop yt-dlp reading it: "
+                "close its window, then try again.")
+    return ("Is that Firefox profile (or cookies file) still there? Set it up again with `mixarchive youtube`, "
+            "or stop signing in: `mixarchive youtube --off`.")
 
 
 def error_line(text):
@@ -436,7 +455,7 @@ def test_sign_in(s=None):
     except SignInFailed as e:
         return "failed", str(e)
     except Blocked as e:
-        return "blocked", f"YouTube still asks to confirm it's not a bot ({reason(str(e))[:90]})"
+        return "blocked", f"YouTube asks to confirm it's not a bot ({reason(str(e))[:90]})"
     if r.returncode:
         return "failed", reason(error_line(r.stderr))
     return "ok", r.stdout.strip()

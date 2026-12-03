@@ -17,6 +17,7 @@ AGE = ("ERROR: [youtube] abcdefghijk: Sign in to confirm your age. This video ma
 CAPTCHA = ("ERROR: [youtube] abcdefghijk: Video unavailable. YouTube is requiring a captcha challenge before "
            "playback\n")
 NO_DB = "ERROR: could not find firefox cookies database in C:\\p\\a1.youtube\n"
+LOCKED_DB = "ERROR: [Errno 13] Permission denied: 'C:\\\\p\\\\a1.youtube\\\\cookies.sqlite'\n"   # Firefox has it open
 
 
 def plain(**extra):
@@ -147,10 +148,14 @@ class SignIn(unittest.TestCase):
             with mock.patch.object(yt, "firefox_profiles", return_value={"default-release": d, "YouTube": folder}):
                 spec = yt.browser_spec("firefox:youtube")
                 self.assertEqual(spec, "firefox:" + folder)
-                self.assertEqual(yt.signed_in_as(plain(youtube_cookies_browser=spec)), "Firefox profile youtube")
+                self.assertEqual(yt.signed_in_as(plain(youtube_cookies_browser=spec)), "Firefox profile YouTube")
                 with self.assertRaises(ValueError) as caught:
                     yt.browser_spec("firefox:spare")
                 self.assertIn("default-release", str(caught.exception))     # it lists the ones there are
+            with mock.patch.object(yt, "firefox_profiles", return_value={"spare": folder}):    # renamed since
+                self.assertEqual(yt.signed_in_as(plain(youtube_cookies_browser=spec)), "Firefox profile spare")
+            with mock.patch.object(yt, "firefox_profiles", return_value={}):                  # gone from the list
+                self.assertEqual(yt.signed_in_as(plain(youtube_cookies_browser=spec)), "Firefox profile youtube")
 
     def test_cookies_it_cant_read_stop_the_run(self):
         conf, popen, runs = ytdlp([NO_DB], youtube_cookies_browser="firefox:C:\\p\\a1.youtube")
@@ -160,30 +165,52 @@ class SignIn(unittest.TestCase):
         with conf, popen, self.assertRaises(RuntimeError):
             yt.playlist("https://www.youtube.com/@example/videos")
 
-    def youtube(self, state, **a):
-        """`mixarchive youtube --browser firefox:youtube --test` with the test going `state`:
-        the settings it saved, and its exit code."""
-        args = argparse.Namespace(off=False, browser="firefox:youtube", cookies=None, test=True)
-        saved = {}
+    def test_a_profile_firefox_has_open_stops_the_run_and_says_to_close_it(self):
+        conf, popen, runs = ytdlp([LOCKED_DB], youtube_cookies_browser="firefox:C:\\p\\a1.youtube")
+        with conf, popen, self.assertRaises(yt.SignInFailed) as caught:
+            yt.playlist("https://www.youtube.com/@example/videos")
+        self.assertIn("close its window", yt.cookies_hint(str(caught.exception)))
+        self.assertIn("still there?", yt.cookies_hint(yt.error_line(NO_DB)))
+
+    def youtube(self, state, why="why", browser="firefox:youtube", **saved_now):
+        """`mixarchive youtube [--browser BROWSER] --test` with the test going (state, why), and
+        settings.json as plain(**saved_now): the settings it saved, its exit code, what it said."""
+        args = argparse.Namespace(off=False, browser=browser, cookies=None, test=True)
+        saved, out = {}, io.StringIO()
         with mock.patch.object(yt, "browser_spec", return_value="firefox:C:\\p\\a1.youtube"), \
-                mock.patch.object(yt, "test_sign_in", return_value=(state, "why")), \
-                mock.patch("mixarchive.util.settings", return_value=plain()), \
-                mock.patch.object(yt, "settings", return_value=plain()), \
+                mock.patch.object(yt, "test_sign_in", return_value=(state, why)), \
+                mock.patch("mixarchive.util.settings", return_value=plain(**saved_now)), \
+                mock.patch.object(yt, "settings", return_value=plain(**saved_now)), \
                 mock.patch("mixarchive.util.save_setting", side_effect=saved.__setitem__), \
-                mock.patch("sys.stdout", io.StringIO()):
+                mock.patch("sys.stdout", out):
             try:
                 cli.cmd_youtube(args)
                 code = 0
             except SystemExit as e:
                 code = e.code
-        return saved, code
+        return saved, code, out.getvalue()
 
     def test_a_sign_in_is_saved_only_if_yt_dlp_can_use_it(self):
-        self.assertEqual(self.youtube("failed"), ({}, 1))      # e.g. cookies it can't read: kept as it was
-        saved, code = self.youtube("ok")
+        self.assertEqual(self.youtube("failed")[:2], ({}, 1))  # e.g. cookies it can't read: kept as it was
+        saved, code, _ = self.youtube("ok")
         self.assertEqual((saved["youtube_cookies_browser"], code), ("firefox:C:\\p\\a1.youtube", 0))
-        saved, code = self.youtube("blocked")                  # it signs in; YouTube still asks
+        saved, code, said = self.youtube("blocked")            # it signs in; YouTube still asks
         self.assertEqual((saved["youtube_cookies_browser"], code), ("firefox:C:\\p\\a1.youtube", 1))
+        self.assertIn("The sign-in works", said)
+
+    def test_a_locked_profile_says_to_close_firefox(self):
+        saved, code, said = self.youtube("failed", why=yt.error_line(LOCKED_DB))
+        self.assertEqual((saved, code), ({}, 1))
+        self.assertIn("not saved: Firefox seems to have that profile open", said)
+
+    def test_testing_with_nothing_set_up_says_so(self):
+        saved, code, said = self.youtube("blocked", browser=None)
+        self.assertEqual((saved, code), ({}, 1))
+        self.assertIn("No spare account is set up yet", said)
+        self.assertNotIn("sign-in works", said)
+        _, _, said = self.youtube("blocked", browser=None, youtube_cookies_browser="firefox:C:\\p\\a1.youtube")
+        self.assertIn("asks the spare account too", said)
+        self.assertNotIn("No spare account", said)
 
 
 class Resolve(unittest.TestCase):
