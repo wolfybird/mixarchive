@@ -121,11 +121,11 @@ a progress bar shows the collection, the step and its count, with an estimate of
 left once the step reports a count.
 
 The classic page's header picks a **skin** and **light or dark**, both kept between runs:
-- **Bare** (the default): black and white with one acid accent;
+- **Bare**: black and white with one acid accent;
 - **Field**: grey panel, numbered keys, a green LCD; at night a dark body with a backlit
   LCD;
-- under *more…*: **Burrow** (wood cheeks, candy keys, a small OLED readout; dark only) and
-  **Classic** (the original look).
+- under *more…*: **Classic** (the original look);
+- until you pick one, the default skin (see below).
 
 The **Dark** switch overrides the system's light or dark setting. `?skin=NAME` and
 `?theme=light|dark` in the address override them for one visit.
@@ -160,6 +160,13 @@ credits (a Winamp skin's readme, a WMP skin's author and copyright), and nothing
 ever run: a WMP skin's scripts aren't even kept. Modern (`.wal`) Winamp skins aren't
 supported. `?skin=winamp:ID` or `?skin=wmp:ID` opens one for a visit, and
 `?backdrop=tile|big|off` picks the backdrop.
+
+**The default skin:** until you pick a skin, mixarchive uses **v2 Technics White Resting**, a Winamp skin by johnnyg0.
+- It comes with mixarchive, from the Internet Archive's
+  [Winamp skin collection](https://archive.org/details/winampskin_v2_technics_white_resting_by_johnnyg0).
+- It is johnnyg0's artwork, not mixarchive's, and isn't covered by mixarchive's licence.
+- It's listed first in the panel. **Remove** takes it out for good, and Bare and the others are a click away.
+- If you made it and want it out of mixarchive, please [open an issue](https://github.com/wolfybird/mixarchive/issues).
 
 To start the window with a double-click:
 - **Windows:** `mixarchive-app.exe` starts it without a console window. pipx puts it in
