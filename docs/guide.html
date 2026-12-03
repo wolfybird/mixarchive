@@ -453,7 +453,7 @@ footer { border-top: 1px solid var(--line); padding-top: 22px; font-size: 13.5px
     <div><h4>New collections land in the wrong folder</h4><p>New ones go next to the existing ones. Give <code>--root</code> on <code>add</code> to put one somewhere else, or <code>mixarchive move</code> to relocate it later.</p></div>
     <div><h4>A playlist on the stick shows the wrong tracks</h4><p>In rekordbox's view of the stick, delete that playlist from the stick and export it again, then check it on the player.</p></div>
     <div><h4>Downloads stop working</h4><p>YouTube changes now and then, and yt-dlp catches up. Update it with <code>venv\Scripts\python -m pip install -U yt-dlp</code> (installed with pipx: <code>pipx runpip mixarchive install -U yt-dlp</code>).</p></div>
-    <div><h4>"Sign in to confirm you're not a bot"</h4><p>YouTube is refusing downloads from your connection, and a newer yt-dlp won't change that. mixarchive stops at the first refusal. Wait a day or two, or sign yt-dlp in with a spare YouTube account, never your main one, on the <em>YouTube sign-in</em> card under Add sources. The README's bot check section has the steps.</p></div>
+    <div><h4>"Sign in to confirm you're not a bot"</h4><p>YouTube is refusing downloads from your connection, and a newer yt-dlp won't change that. mixarchive stops at the first refusal. Wait a day or two, or sign yt-dlp in with a spare YouTube account, never your main one, on the <em>YouTube sign-in</em> card under Add sources. Sign in to its Firefox profile, close that window, then press <em>Use it</em>: <em>Test</em> only checks a sign-in that's already saved. The README's bot check section has the steps.</p></div>
   </div>
 </section>
 
