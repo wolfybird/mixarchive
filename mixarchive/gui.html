@@ -413,6 +413,27 @@ kbd { font: 12px var(--mono); background: var(--chip); padding: 1px 5px; border-
       <div class="toolbar" style="margin-top:12px"><button class="btn primary" id="addBtn">Add</button>
         <span class="muted small">Short videos become single tracks, long ones mixes with a tracklist. Edit <i>tracks.csv</i> / tracklists in the collection folder, then Update.</span></div>
     </div>
+    <div class="card" id="ytCard">
+      <h2>YouTube sign-in <span class="muted small">for when YouTube asks to confirm you're not a bot</span></h2>
+      <p class="note warn" id="ytBlocked" hidden><b>YouTube stopped sending videos:</b> it's asking this connection to confirm it isn't a bot.
+        mixarchive stopped instead of retrying, since each try keeps the check on. Wait a few hours (it usually lifts by itself), or sign in with a spare account below.</p>
+      <p id="ytNow"></p>
+      <p class="small">Use a <b>spare</b> YouTube account, never your main one: YouTube can flag or close an account that's used this way.
+        Any free account works; no YouTube Premium needed.</p>
+      <ol class="small">
+        <li>In Firefox, open <code>about:profiles</code> and <b>Create a New Profile</b> (e.g. <i>youtube</i>). Launch it and sign in to YouTube there with the spare account. Use that profile only for this.</li>
+        <li>Pick that profile below and press <b>Use it</b>.</li>
+        <li><b>Test</b> makes one request to YouTube, to see whether it lets mixarchive in.</li>
+      </ol>
+      <div class="grid">
+        <label class="field">Firefox profile (or browser:profile)<input type="text" id="ytProfile" list="ytProfiles" placeholder="youtube" spellcheck="false"></label>
+        <label class="field">…or a cookies.txt file<input type="text" id="ytFile" placeholder="C:\…\cookies.txt" spellcheck="false"></label>
+      </div>
+      <datalist id="ytProfiles"></datalist>
+      <div class="toolbar" style="margin-top:12px"><button class="btn primary" id="ytUse">Use it</button>
+        <button class="btn" data-run='["youtube","--test"]'>Test</button>
+        <button class="btn" id="ytOff">Stop signing in</button></div>
+    </div>
   </section>
 
   <section class="panel" id="tab-rekordbox">
@@ -989,6 +1010,9 @@ kbd { font: 12px var(--mono); background: var(--chip); padding: 1px 5px; border-
         renderJob(s);
         if (s.running) poll(); else {
           loadOverview();
+          const out = $("#conOut").textContent;
+          if (/^!! YouTube bot check/m.test(out)) ytPrompt();
+          else if (/^\s+ok: YouTube sent/m.test(out)) $("#ytBlocked").hidden = true;
           if (["rbsync", "files", "update", "merge"].includes((s.args || [])[0])) setTimeout(loadRb, 800);
           if ((s.args || [])[0] === "monitor") loadMonitor();
         }
@@ -1025,11 +1049,11 @@ kbd { font: 12px var(--mono); background: var(--chip); padding: 1px 5px; border-
       state.closeAsked = s.close_asked;
       say("A command is still running. Press Stop first, then close the window.");
     }
-    $$("[data-run],[data-files],[data-merge],#addBtn,#stepUpdate,#stepSync").forEach(b => b.dataset.busy = s.running ? "1" : "");
+    $$("[data-run],[data-files],[data-merge],#addBtn,#stepUpdate,#stepSync,#ytUse,#ytOff").forEach(b => b.dataset.busy = s.running ? "1" : "");
     gate();
   }
   function gate() {   // disable while busy, and rekordbox-writing buttons while it's open
-    $$("[data-run],[data-files],[data-merge],#addBtn,#stepUpdate,#stepSync").forEach(b => {
+    $$("[data-run],[data-files],[data-merge],#addBtn,#stepUpdate,#stepSync,#ytUse,#ytOff").forEach(b => {
       const writes = b.hasAttribute("data-needs-closed") || b.hasAttribute("data-apply") || b.id === "stepSync";
       b.disabled = !!b.dataset.busy || (writes && state.rbOpen);
       b.title = writes && state.rbOpen ? "Close rekordbox first" : "";
@@ -1060,7 +1084,7 @@ kbd { font: 12px var(--mono); background: var(--chip); padding: 1px 5px; border-
       const o = await api("/api/overview");
       state.overview = o; state.rbOpen = o.rekordbox_running; state.collections = o.collections;
       $("#libRoot").textContent = o.library_root;
-      renderRbPill(); renderCollections(); fillCollectionSelect();
+      renderRbPill(); renderCollections(); fillCollectionSelect(); renderYoutube(o.youtube);
       const fresh = o.job && o.job.running && !(state.job && state.job.running);   // started in another window
       if (fresh) { $("#conOut").textContent = ""; logFrom = 0; }
       if (!state.job || fresh) renderJob(o.job);
@@ -1151,6 +1175,29 @@ kbd { font: 12px var(--mono); background: var(--chip); padding: 1px 5px; border-
     if ($("#addRun").checked) args.push("--run");
     run(args);
   });
+
+  // ------------------------------------------------------------ YouTube sign-in (a spare account)
+  const BROWSER_SPEC = /^(firefox|brave|chrome|chromium|edge|opera|safari|vivaldi|whale)(\+[^:]*)?:/i;
+  function renderYoutube(y) {
+    if (!y) return;
+    $("#ytNow").innerHTML = y.signed_in ? `Signed in with <b>${esc(y.signed_in)}</b>.`
+      : "Not signed in: yt-dlp asks YouTube as a guest.";
+    $("#ytProfiles").replaceChildren(...(y.firefox_profiles || []).map(n => new Option(n)));
+  }
+  function ytPrompt() {          // a run hit YouTube's bot check: offer the spare-account sign-in
+    $("#ytBlocked").hidden = false;
+    show("add");
+    $("#ytCard").scrollIntoView({ behavior: "smooth", block: "start" });
+    say("YouTube is asking for a bot check. Wait a few hours, or sign in with a spare account (Add sources).");
+  }
+  $("#ytUse").addEventListener("click", () => {
+    const profile = $("#ytProfile").value.trim(), file = $("#ytFile").value.trim().replace(/^"|"$/g, "");
+    if (profile && file) return say("Fill in a profile or a cookies file, not both.", "#ytProfile");
+    if (file) return run(["youtube", "--cookies", file, "--test"]);
+    if (!profile) return say("Type the Firefox profile the spare account is signed in to.", "#ytProfile");
+    run(["youtube", "--browser", BROWSER_SPEC.test(profile) ? profile : "firefox:" + profile, "--test"]);
+  });
+  $("#ytOff").addEventListener("click", () => run(["youtube", "--off"]));
 
   // ------------------------------------------------------------ rekordbox
   async function loadRb(refresh) {

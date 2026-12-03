@@ -72,7 +72,8 @@ Your collections go in `Music\mixarchive` in your home folder unless you pick an
 
 **Updating:** `pipx upgrade mixarchive`. When YouTube changes something and downloads
 start failing, a newer yt-dlp is usually the fix, before a new mixarchive is out:
-`pipx runpip mixarchive install -U yt-dlp`.
+`pipx runpip mixarchive install -U yt-dlp`. If every download fails with "Sign in to confirm
+you're not a bot", a newer yt-dlp won't help: see [YouTube's bot check](#youtubes-bot-check-and-signing-in).
 
 ## Day to day
 
@@ -200,6 +201,9 @@ For working on mixarchive itself, or running it from a folder of its own:
    | `backups` | none | the backups `monitor` compares (see [Keeping tabs](#keeping-tabs-on-every-copy-monitor)) |
    | `openmpt123` | `tools\openmpt\openmpt123.exe` | only for MOD renders |
    | `library` | `library.json` | the list of collections (written by `add` / `init`) |
+   | `youtube_cookies_browser`, `youtube_cookies_file` | none | a **spare** YouTube account for yt-dlp (`mixarchive youtube` sets them; see [YouTube's bot check](#youtubes-bot-check-and-signing-in)) |
+   | `fetch_limit` | 100 | downloads per run, mixes and singles, across collections; the rest wait for the next run (0 = no limit) |
+   | `slow_from` | 10 | from this many videos in one fetch, they're 10-20 s apart (0 = never) |
 
    An `rbvenv` (a second environment with pyrekordbox, from when it needed a newer Python
    than the rest) is still used if it's there; a new setup doesn't need one.
@@ -213,7 +217,8 @@ answer 403 unless the request carries a PO token; see yt-dlp's
 [PO Token Guide](https://github.com/yt-dlp/yt-dlp/wiki/PO-Token-Guide). If a bgutil
 provider is installed in `tools\bgutil-ytdlp-pot-provider` in mixarchive's own folder (see that project's own
 instructions), mixarchive starts it on 127.0.0.1 when a download needs one. Videos YouTube
-age-restricts need a signed-in account; mixarchive never signs in, so they're left out.
+age-restricts need a signed-in account: they're left out unless yt-dlp signs in with a spare
+one (see [YouTube's bot check](#youtubes-bot-check-and-signing-in)).
 
 ## Where things live
 
@@ -314,6 +319,38 @@ flat backdrop or in black bars, the sleeve is cropped out; otherwise the frame i
 Videos already archived in another collection are skipped as usual (`skip_known`).
 Single videos live in `collection.json` as `source.videos`.
 
+## YouTube's bot check and signing in
+
+When YouTube distrusts a connection, it answers every video request with "Sign in to confirm
+you're not a bot" (or, for its rate limit, "This content isn't available, try again later").
+Listing a channel still works, but nothing downloads. A newer yt-dlp doesn't change that.
+
+**What mixarchive does:**
+- It **stops the run at the first one**, says so, and doesn't retry. Each request while YouTube
+  asks keeps the check on, and trying another video or another client is just another request.
+  The app opens *Add sources › YouTube sign-in*.
+- It **paces big runs**: from `slow_from` videos in one fetch (10), they're 10-20 s apart, as
+  yt-dlp's `-t sleep` preset does. A run downloads at most `fetch_limit` videos (100); the
+  rest wait for the next `update`.
+
+**What you can do:**
+- **Wait.** The check usually lifts by itself, often within hours to a few days.
+- **Sign yt-dlp in with a spare YouTube account. Never use your main one:** YouTube can flag or
+  close an account that's used this way. Any free account works; YouTube Premium isn't needed.
+  1. In Firefox, open `about:profiles` and **Create a New Profile** (e.g. *youtube*). Launch it
+     and sign in to YouTube there with the spare account. Use that profile only for this.
+  2. `mixarchive youtube --browser firefox:youtube` (or the app's *YouTube sign-in* card).
+  3. `mixarchive youtube --test` makes one request, to see whether YouTube lets it in.
+
+  The profile must be named: on its own, yt-dlp would read the browser's newest or default
+  profile, most likely your main account's, so mixarchive refuses `--browser firefox`. Chrome,
+  Edge and the other Chromium browsers lock their cookies on Windows, so yt-dlp often can't read
+  them; a Firefox profile works. A cookies.txt file (Netscape format) works too: `--cookies FILE`.
+  `mixarchive youtube` shows how it's set up; `--off` stops signing in.
+
+Before 0.3.3, a mix whose details were asked for during a bot check was marked "unavailable"
+and never looked at again; `resolve` now looks at those once more.
+
 ## Tracklist files
 
 `_mixarchive\tracklists\<video id>.txt` - edit freely, then re-run `split`:
@@ -343,7 +380,8 @@ silent gaps (unmixed CDs: clustered silences within 30 s merge, longest wins; us
 there are exactly N-1 gaps) -> untimed lists.
 
 Downloads retry YouTube's intermittent 403s; a mix that still fails is skipped and listed so
-the rest of the batch finishes - just re-run `fetch`. As a last resort a download falls back
+the rest of the batch finishes - just re-run `fetch`. YouTube's bot check is the exception: it
+stops the run (see above). As a last resort a download falls back
 to the HLS copy of AAC 128k (format 234: same audio as 140, 16 kHz low-pass).
 
 ## Commands
@@ -362,6 +400,7 @@ to the HLS copy of AAC 128k (format 234: same audio as 140, 16 kHz low-pass).
 | `run NAME` | everything above in order |
 | `add LINK... [--to NAME] [--label L] [--genre G] [--name N] [--root DIR] [--run]` | add channels / playlists (new collections) or videos (youtube-picks) |
 | `update [NAME...] [--no-rbsync]` | `run` for every collection (or those named), then `rbsync` if rekordbox is closed |
+| `youtube [--browser BROWSER:PROFILE \| --cookies FILE \| --off] [--test]` | sign yt-dlp in with a spare YouTube account, for YouTube's bot check (above) |
 | `files status \| audit \| verify \| relocate \| move \| flac \| undo \| flaccopy \| silence ...` | the files behind rekordbox's whole collection (below) |
 | `monitor [--list CODE] [--all] [--deep] [--stick DIR] [--last]` | compare every copy of the library (rekordbox, its files, the backups, the sticks) and say where they disagree (below) |
 | `gui [--port N] [--page NAME]` | the browser GUI (design: hybrid, radio, panel, music or classic) |
