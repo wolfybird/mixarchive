@@ -342,10 +342,15 @@ doesn't change that.
 - **Wait.** The check usually lifts by itself, often within hours to a few days.
 - **Sign yt-dlp in with a spare YouTube account. Never use your main one:** YouTube can flag or
   close an account that's used this way. Any free account works; YouTube Premium isn't needed.
-  1. In Firefox, open `about:profiles` and **Create a New Profile** (e.g. *youtube*). Launch it
-     and sign in to YouTube there with the spare account. Use that profile only for this.
-  2. `mixarchive youtube --browser firefox:youtube` (or the app's *YouTube sign-in* card).
-  3. `mixarchive youtube --test` makes one request, to see whether YouTube lets it in.
+  1. In Firefox, open `about:profiles` and **Create a New Profile** (e.g. *youtube*). Launch it,
+     sign in to YouTube there with the spare account, then **close that window**: while it's
+     open, yt-dlp may not see the sign-in, or may not be able to read the profile at all. Use
+     that profile only for this.
+  2. `mixarchive youtube --browser firefox:youtube --test`, or in the app's *YouTube sign-in*
+     card, pick the profile and press **Use it**. Either one makes a request to YouTube with
+     the sign-in, then saves it if yt-dlp can use it.
+  3. Later, `mixarchive youtube --test` (the card's **Test**) checks the *saved* sign-in. With
+     nothing saved yet, it says so.
 
   The profile must be named: on its own, yt-dlp would read the browser's newest or default
   profile, most likely your main account's, so mixarchive refuses `--browser firefox`. Chrome,
@@ -354,8 +359,9 @@ doesn't change that.
   With `--test`, a new sign-in is saved only if yt-dlp can use it (the app's **Use it** always
   tests). `mixarchive youtube` shows how it's set up; `--off` stops signing in.
 
-  If yt-dlp later can't read those cookies (the profile or the file is gone), runs stop with
-  `!! YouTube sign-in` instead of failing every video: set it up again, or `--off`.
+  If yt-dlp later can't read those cookies, runs stop with `!! YouTube sign-in` instead of
+  failing every video. If the profile is open in Firefox, close it and run again. If the
+  profile or the file is gone, set it up again, or `--off`.
 
 Before 0.3.3, a video whose details were asked for during a bot check was marked "unavailable"
 and never looked at again. `resolve` now looks at those once more. Age-restricted and private

@@ -1206,8 +1206,9 @@ def cmd_youtube(a):
         print(f"  {'ok: YouTube sent' if state == 'ok' else '!!'} {words}")
         if state == "failed" and not a.off and new:
             now = yt.signed_in_as()
-            print(f"  not saved: yt-dlp would fail like this on every run. It still "
-                  + (f"signs in with {now}" if now else "doesn't sign in"), flush=True)
+            print("  not saved: " + (yt.cookies_hint(words) if yt.LOCKED.search(words) else
+                                     "yt-dlp would fail like this on every run.")
+                  + " It still " + (f"signs in with {now}" if now else "doesn't sign in"), flush=True)
             for note in notes:
                 print("  " + note)
             raise SystemExit(1)
@@ -1219,8 +1220,14 @@ def cmd_youtube(a):
               else "  yt-dlp no longer signs in to YouTube")
         for note in notes:
             print("  " + note)
-    if state == "blocked" and new and not a.off:
-        print("  The sign-in works, but YouTube still asks: leave it a few hours before fetching again")
+    if state == "failed" and yt.COOKIES_FAILED.search(words):     # the saved sign-in
+        print("  " + yt.cookies_hint(words))
+    if state == "blocked" and not a.off:
+        if not yt.signed_in_as(s):
+            print(yt.NOT_SET_UP)
+        else:
+            print(f"  The sign-in works, but YouTube {'still asks' if new else 'asks the spare account too'}: "
+                  f"leave it a few hours before fetching again")
     if state not in (None, "ok"):
         raise SystemExit(1)
     if not (new or a.test):
@@ -1234,10 +1241,8 @@ def _blocked(e):
     (the app looks for the first line)."""
     who = yt.signed_in_as()
     if isinstance(e, yt.SignInFailed):
-        print(f"\n!! YouTube sign-in: yt-dlp can't read the cookies it signs in with ({who}), so every request "
-              f"would fail.\n   yt-dlp: {yt.reason(str(e))[:160]}\n"
-              f"   Is that Firefox profile (or cookies file) still there? Set it up again with `mixarchive youtube`,\n"
-              f"   or stop signing in: `mixarchive youtube --off`.", flush=True)
+        print(f"\n!! YouTube sign-in: yt-dlp can't read the cookies it signs in with ({who}), so mixarchive "
+              f"stopped.\n   yt-dlp: {yt.reason(str(e))[:160]}\n   {yt.cookies_hint(str(e))}", flush=True)
     else:
         print(f"\n!! YouTube bot check: YouTube is asking to confirm this isn't a bot, so it isn't sending videos.\n"
               f"   yt-dlp: {yt.reason(str(e))[:160]}\n" + yt.help_sign_in(who), flush=True)

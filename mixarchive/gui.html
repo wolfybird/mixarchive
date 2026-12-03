@@ -418,14 +418,15 @@ kbd { font: 12px var(--mono); background: var(--chip); padding: 1px 5px; border-
       <p class="note warn" id="ytBlocked" hidden><b>YouTube stopped sending videos:</b> it's asking this connection to confirm it isn't a bot.
         mixarchive stopped instead of retrying, since each try keeps the check on. Wait a few hours (it usually lifts by itself), or sign in with a spare account below.</p>
       <p class="note warn" id="ytBroken" hidden><b>The sign-in stopped working:</b> yt-dlp can't read the spare account's cookies, so mixarchive stopped.
-        Is that Firefox profile (or cookies file) still there? Pick it again below, or press <b>Stop signing in</b>.</p>
+        If that Firefox profile is open, close its window and try again. If it (or the cookies file) is gone, pick it again below,
+        or press <b>Stop signing in</b>.</p>
       <p id="ytNow"></p>
       <p class="small">Use a <b>spare</b> YouTube account, never your main one: YouTube can flag or close an account that's used this way.
         Any free account works; no YouTube Premium needed.</p>
       <ol class="small">
-        <li>In Firefox, open <code>about:profiles</code> and <b>Create a New Profile</b> (e.g. <i>youtube</i>). Launch it and sign in to YouTube there with the spare account. Use that profile only for this.</li>
-        <li>Pick that profile below and press <b>Use it</b>.</li>
-        <li><b>Test</b> makes one request to YouTube, to see whether it lets mixarchive in.</li>
+        <li>In Firefox, open <code>about:profiles</code> and <b>Create a New Profile</b> (e.g. <i>youtube</i>). Launch it, sign in to YouTube there with the spare account, then <b>close that window</b>: while it's open, yt-dlp may not see the sign-in. Use that profile only for this.</li>
+        <li>Pick that profile below and press <b>Use it</b>. It makes one request to YouTube with it, and saves it if yt-dlp can use it.</li>
+        <li>Later, <b>Test</b> checks the saved sign-in with one request, to see whether YouTube lets mixarchive in.</li>
       </ol>
       <div class="grid">
         <label class="field">Firefox profile (or browser:profile)<input type="text" id="ytProfile" list="ytProfiles" placeholder="youtube" spellcheck="false"></label>
