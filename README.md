@@ -19,7 +19,26 @@ Built and tested on Windows 10 with rekordbox 7; runs on macOS too.
 
 ## Install
 
-You need Python 3.11 or newer (`python --version` shows yours; get one from
+**The quickest way is to download the app.** It needs nothing else installed: Python, yt-dlp,
+ffmpeg and deno are inside. Get it from the
+[latest release](https://github.com/wolfybird/mixarchive/releases/latest):
+- **Windows 10 or 11:** `mixarchive-VERSION-windows.zip`. Unzip it anywhere and double-click
+  `mixarchive.exe` in the folder. The first time, Windows may say "Windows protected your PC",
+  because the app isn't signed with a paid certificate: click **More info**, then **Run anyway**.
+- **macOS 14 or newer:** `mixarchive-VERSION-macos-apple-silicon.dmg` for M1 and later Macs,
+  `mixarchive-VERSION-macos-intel.dmg` for Intel ones. Open it and drag mixarchive into
+  Applications. The first time, macOS won't open it, because it isn't notarized by Apple. On
+  macOS 15 or newer, click Done, then go to **System Settings > Privacy & Security** and click
+  **Open Anyway**. On macOS 14, right-click it and choose **Open**.
+
+Each download has a read-me with these steps. To update, download the new one and replace the
+old; your settings and music are kept elsewhere (below), so they stay. The command line comes
+with it: `mixarchive-cli.exe` in the Windows folder, and
+`/Applications/mixarchive.app/Contents/MacOS/mixarchive` on macOS. The app's yt-dlp is the one
+it was built with, so when YouTube changes something and downloads fail, the fix is a newer
+mixarchive download (or the Python install below, which can update yt-dlp on its own).
+
+**Or install it with Python,** on any system. You need Python 3.11 or newer (`python --version` shows yours; get one from
 [python.org](https://www.python.org/downloads/), `winget install Python.Python.3.14` on Windows
 or `brew install python@3.14` on macOS) and ffmpeg (`winget install ffmpeg` on Windows,
 `brew install ffmpeg` on macOS). Then, in a terminal:
@@ -70,7 +89,7 @@ Your collections go in `Music\mixarchive` in your home folder unless you pick an
 `%APPDATA%\mixarchive` on Windows, `~/Library/Application Support/mixarchive` on macOS and
 `~/.local/share/mixarchive` on Linux; set `MIXARCHIVE_HOME` to use another folder.
 
-**Updating:** `pipx upgrade mixarchive`. When YouTube changes something and downloads
+**Updating:** download the new app, or `pipx upgrade mixarchive`. When YouTube changes something and downloads
 start failing, a newer yt-dlp is usually the fix, before a new mixarchive is out:
 `pipx runpip mixarchive install -U yt-dlp`. If every download fails with "Sign in to confirm
 you're not a bot", a newer yt-dlp won't help: see [YouTube's bot check](#youtubes-bot-check-and-signing-in).
@@ -649,11 +668,13 @@ any later version (GPL-3.0-or-later, see [LICENSE](LICENSE)). It comes with no w
 Releases up to 0.2.1 were published under the MIT licence.
 
 The projects in [Thanks](#thanks) keep their own licences. pip installs these alongside
-mixarchive, which doesn't bundle any of them: yt-dlp (Unlicense), yt-dlp-ejs (Unlicense, MIT and ISC),
+mixarchive: yt-dlp (Unlicense), yt-dlp-ejs (Unlicense, MIT and ISC),
 deno (MIT), bgutil-ytdlp-pot-provider (GPL-3.0), pyrekordbox (MIT) with SQLAlchemy (MIT) and
 sqlcipher3 (zlib), mutagen (GPL-2.0-or-later), Pillow (MIT-CMU), numpy (BSD-3-Clause),
 pywebview (BSD-3-Clause) and rekfix (GPL-3.0-or-later). FFmpeg (LGPL or GPL, depending on the
-build) and libopenmpt (BSD-3-Clause) are installed separately. The fonts are under the SIL
+build) and libopenmpt (BSD-3-Clause) are installed separately. The downloadable app bundles
+these Python packages, Python itself, a GPL build of FFmpeg and PyInstaller's bootloader, and
+lists every one with its licence text in the `THIRD-PARTY-NOTICES.txt` that comes with it. The fonts are under the SIL
 Open Font Licence and load from Google Fonts, with system fonts as the fallback offline.
 Skins keep their artists' own terms. The default skin is the one piece of someone else's work
 that ships inside mixarchive (see [GUI](#gui)).

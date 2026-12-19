@@ -7,7 +7,7 @@ import subprocess
 import threading
 import time
 
-from .util import APP_DIR, EXE, settings
+from .util import APP_DIR, EXE, settings, ytdlp_cmd
 
 # YouTube's answer when it distrusts the connection (or the signed-in account), its rate limit and
 # its captcha: every video request then fails until it lifts, so a run stops at the first one.
@@ -248,7 +248,7 @@ def _run(args, check=False, log=None, total=None, s=None):
     if os.path.dirname(s["ytdlp"]):      # deno sits beside it; never an empty entry (= cwd)
         env["PATH"] = os.path.dirname(s["ytdlp"]) + os.pathsep + env.get("PATH", "")
     signed_in = sign_in(s)
-    cmd = [s["ytdlp"], "--compat-options", "no-certifi", *signed_in] + args
+    cmd = [*ytdlp_cmd(s), "--compat-options", "no-certifi", *signed_in] + args
     pipes = dict(env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True, encoding="utf-8",
                  errors="replace")
     stop = None
