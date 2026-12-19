@@ -23,7 +23,10 @@ os.environ["MIXARCHIVE_HOME"] = HOME      # before mixarchive works out its data
 
 from mixarchive import __version__, gui, util  # noqa: E402
 
-BUNDLE = os.path.normcase(os.path.realpath(sys._MEIPASS))
+# the app's own files: _internal on Windows; on macOS the app's Contents (its data files are in
+# Contents/Resources, linked from Contents/Frameworks, which is sys._MEIPASS)
+BUNDLE = os.path.normcase(os.path.realpath(
+    os.path.dirname(sys._MEIPASS) if sys.platform == "darwin" else sys._MEIPASS))
 
 
 def inside(path):
