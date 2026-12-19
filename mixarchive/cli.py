@@ -33,7 +33,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from mutagen import File as MFile
 
-from . import art, modland, singles, tracklist, yt
+from . import __version__, art, modland, singles, tracklist, yt
 from .collection import Collection, known_video_ids, library, library_root, open_collection, register
 from .split import (FORMATS, TAGGERS, export, gain_db, get_cover, measured, mix_folder,
                     plan, read_image, split_mix, track_name, write_manifest)
@@ -1252,6 +1252,7 @@ def _blocked(e):
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="mixarchive", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--version", action="version", version=f"mixarchive {__version__}")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     p = sub.add_parser("init", help="create/update a collection")

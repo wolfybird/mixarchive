@@ -1,0 +1,75 @@
+# Builds the downloads that need no Python: a Windows zip and two macOS disk images (Apple
+# silicon and Intel), each with Python, yt-dlp, ffmpeg and deno inside (see packaging/). Each
+# build checks itself first (packaging/smoke_test.py). On a pull request, or run by hand, the
+# files are kept as this run's artifacts, to try; on a published release they're attached to
+# the release, beside the PyPI upload that publish.yml makes.
+name: standalone
+
+on:
+  pull_request:
+    paths:
+      - "mixarchive/**"
+      - "packaging/**"
+      - "pyproject.toml"
+      - ".github/workflows/standalone.yml"
+  workflow_dispatch:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-15, macos-15-intel]   # macos-15: Apple silicon
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - name: Install mixarchive and PyInstaller
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install . pyinstaller
+      - name: Get ffmpeg, ffprobe and deno, and write the licence notices
+        run: |
+          python packaging/fetch_tools.py
+          python packaging/notices.py
+      - name: Build
+        run: python -m PyInstaller --noconfirm --clean packaging/mixarchive.spec
+      - name: The build checks itself
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then app=dist/mixarchive/mixarchive-cli.exe
+          else app=dist/mixarchive.app/Contents/MacOS/mixarchive; fi
+          "$app" packaging/smoke_test.py
+      - name: Pack it
+        id: pack
+        shell: bash
+        run: echo "file=$(python packaging/package.py | tail -n 1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: standalone-${{ matrix.os }}
+          path: ${{ steps.pack.outputs.file }}
+          compression-level: 0      # a zip / disk image already
+          if-no-files-found: error
+
+  release:
+    if: github.event_name == 'release'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write               # to attach the files to the release
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: files
+          merge-multiple: true
+      - name: Attach them to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$GITHUB_REF_NAME" files/* --clobber --repo "$GITHUB_REPOSITORY"
