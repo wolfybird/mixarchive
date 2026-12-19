@@ -14,19 +14,26 @@ STATE = "_mixarchive"          # per-collection state folder name
 AUDIO_EXTS = (".opus", ".m4a", ".mp3", ".flac", ".wav")
 BIN, EXE = ("Scripts", ".exe") if os.name == "nt" else ("bin", "")   # venv layout
 NO_WINDOW = getattr(__import__("subprocess"), "CREATE_NO_WINDOW", 0)
+# the standalone app (packaging/: a PyInstaller build, no Python install needed). It brings
+# ffmpeg, ffprobe and deno in its tools folder, and runs itself for yt-dlp and the rekordbox
+# scripts (packaging/launcher.py)
+FROZEN = bool(getattr(sys, "frozen", False))
+TOOLS_DIR = os.path.join(getattr(sys, "_MEIPASS", ""), "tools") if FROZEN else ""
+RELEASES = "https://github.com/wolfybird/mixarchive/releases/latest"
 
 
 def _data_dir():
     """Where settings.json, library.json, cache\\ and tools\\ live: $MIXARCHIVE_HOME if set;
     else the clone, when running from one (it has pyproject.toml, or its own settings /
     library already); else the user's app-data folder (an install from PyPI, where the
-    code's folder is Python's own)."""
+    code's folder is Python's own, and the standalone app, whose folder is its own)."""
     if os.environ.get("MIXARCHIVE_HOME"):
         home = os.path.abspath(os.path.expanduser(os.environ["MIXARCHIVE_HOME"]))
         os.environ["MIXARCHIVE_HOME"] = home    # commands the GUI starts elsewhere get the same
         return home
     checkout = os.path.dirname(PKG_DIR)
-    if any(os.path.exists(os.path.join(checkout, f)) for f in ("pyproject.toml", "settings.json", "library.json")):
+    if not FROZEN and any(os.path.exists(os.path.join(checkout, f))
+                          for f in ("pyproject.toml", "settings.json", "library.json")):
         return checkout
     if os.name == "nt":
         base = os.environ.get("APPDATA") or os.path.expanduser(r"~\AppData\Roaming")
@@ -43,21 +50,25 @@ APP_DIR = _data_dir()
 def console_python():
     """This Python, for the commands it starts. Under pythonw (the `mixarchive-app` launcher,
     a shortcut) that's python.exe beside it: a pythonw child has no console to hand on,
-    so every ffmpeg / yt-dlp it starts opens a window and their output is lost."""
+    so every ffmpeg / yt-dlp it starts opens a window and their output is lost. Likewise
+    the standalone app on Windows: mixarchive-cli.exe, beside the windowed mixarchive.exe."""
     exe = sys.executable
-    if os.name == "nt" and os.path.basename(exe).lower() == "pythonw.exe":
-        console = os.path.join(os.path.dirname(exe), "python.exe")
-        if os.path.isfile(console):
-            return console
+    if os.name == "nt":
+        windowed, console = ("mixarchive.exe", "mixarchive-cli.exe") if FROZEN else ("pythonw.exe", "python.exe")
+        if os.path.basename(exe).lower() == windowed:
+            beside = os.path.join(os.path.dirname(exe), console)
+            if os.path.isfile(beside):
+                return beside
     return exe
 
 
 @functools.lru_cache(maxsize=None)
 def _scripts_tool(name):
-    """A tool pip installed with mixarchive (yt-dlp, deno): next to this Python, in its
-    environment's scripts folder, or on PATH (a full path in each case), else None."""
+    """A tool pip installed with mixarchive (yt-dlp, deno): the standalone app's own, next to
+    this Python, in its environment's scripts folder, or on PATH (a full path in each case),
+    else None."""
     import sysconfig
-    for d in (os.path.dirname(sys.executable), sysconfig.get_path("scripts")):
+    for d in (TOOLS_DIR, os.path.dirname(sys.executable), sysconfig.get_path("scripts")):
         if d and os.path.isfile(os.path.join(d, name + EXE)):
             return os.path.join(d, name + EXE)
     return shutil.which(name)
@@ -65,8 +76,11 @@ def _scripts_tool(name):
 
 @functools.lru_cache(maxsize=None)
 def find_tool(name):
-    """ffmpeg / ffprobe: on PATH, or where winget, Homebrew or a manual install put it
-    (a fresh winget install isn't on PATH until a new window opens). Else just `name`."""
+    """ffmpeg / ffprobe: the standalone app's own; on PATH, or where winget, Homebrew or a
+    manual install put it (a fresh winget install isn't on PATH until a new window opens).
+    Else just `name`."""
+    if TOOLS_DIR and os.path.isfile(os.path.join(TOOLS_DIR, name + EXE)):
+        return os.path.join(TOOLS_DIR, name + EXE)
     hit = shutil.which(name)
     if hit:
         return hit
@@ -90,8 +104,9 @@ def runnable(path):
 @functools.lru_cache(maxsize=None)
 def _resolved(name, configured):
     """ffmpeg / ffprobe as configured if that runs, else what find_tool finds; worked out once
-    per process (settings() is called per track while splitting)."""
-    if runnable(configured):
+    per process (settings() is called per track while splitting). The standalone app takes
+    its own over one on PATH, unless settings.json names another."""
+    if runnable(configured) and not (FROZEN and configured == name):
         return configured
     found = find_tool(name)
     return found if runnable(found) else configured
@@ -139,11 +154,19 @@ def settings():
         s.update(load_json(p))
     for k in ("ffmpeg", "ffprobe"):     # the default name, or a path that isn't there (any more)
         s[k] = _resolved(k, s[k])
-    s["ytdlp"] = s["ytdlp"] or _scripts_tool("yt-dlp") or "yt-dlp"
+    s["ytdlp"] = s["ytdlp"] or (console_python() if FROZEN else _scripts_tool("yt-dlp")) or "yt-dlp"
     s["rbpython"] = s["rbpython"] or _rbpython()
     if s["library_root"]:          # "~/Music/DJ", or relative to mixarchive's own folder
         s["library_root"] = os.path.join(APP_DIR, os.path.expanduser(s["library_root"]))
     return s
+
+
+def ytdlp_cmd(s):
+    """How to start yt-dlp: the program s["ytdlp"] names. In the standalone app that's the app
+    itself, which runs the yt-dlp built into it when asked for -m yt_dlp."""
+    if FROZEN and s["ytdlp"] == console_python():
+        return [s["ytdlp"], "-m", "yt_dlp"]
+    return [s["ytdlp"]]
 
 
 def save_setting(key, value):
@@ -158,6 +181,9 @@ def require_ffmpeg():
     """Stop with how to install ffmpeg, before a command that needs it gets going."""
     s = settings()
     missing = [k for k in ("ffmpeg", "ffprobe") if not runnable(s[k])]
+    if missing and FROZEN:
+        raise SystemExit(f"{' and '.join(missing)} not found: they come with mixarchive (in {TOOLS_DIR}), so "
+                         f"this copy is incomplete. Download mixarchive again: {RELEASES}")
     if missing:
         how = ("winget install ffmpeg" if os.name == "nt" else
                "brew install ffmpeg" if sys.platform == "darwin" else "your package manager")
@@ -174,12 +200,15 @@ def has_pyrekordbox():
 
 def reinstall_hint():
     """The command that puts back a package mixarchive comes with, for how it's installed:
-    a clone's editable install (pip install -e, never the PyPI copy over it), pipx, or pip."""
+    a clone's editable install (pip install -e, never the PyPI copy over it), pipx, or pip.
+    The standalone app has them all inside: a fresh download."""
     def q(path):     # quoted only when needed; PowerShell runs a quoted program with "& "
         if " " not in path:
             return path
         return ("& " if os.name == "nt" else "") + f'"{path}"'
 
+    if FROZEN:
+        return f"a fresh download of mixarchive from {RELEASES}"
     py = console_python()
     checkout = os.path.dirname(PKG_DIR)
     if os.path.isfile(os.path.join(checkout, "pyproject.toml")):
