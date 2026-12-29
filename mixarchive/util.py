@@ -198,6 +198,18 @@ def has_pyrekordbox():
     return settings()["rbpython"] != console_python() or importlib.util.find_spec("pyrekordbox") is not None
 
 
+def install_kind():
+    """How this mixarchive is installed: "app" (the standalone download), "clone" (a checkout,
+    pip install -e), "pipx", or "pip"."""
+    if FROZEN:
+        return "app"
+    if os.path.isfile(os.path.join(os.path.dirname(PKG_DIR), "pyproject.toml")):
+        return "clone"
+    if os.path.isfile(os.path.join(sys.prefix, "pipx_metadata.json")):
+        return "pipx"
+    return "pip"
+
+
 def reinstall_hint():
     """The command that puts back a package mixarchive comes with, for how it's installed:
     a clone's editable install (pip install -e, never the PyPI copy over it), pipx, or pip.
@@ -207,14 +219,15 @@ def reinstall_hint():
             return path
         return ("& " if os.name == "nt" else "") + f'"{path}"'
 
-    if FROZEN:
+    kind = install_kind()
+    if kind == "app":
         return f"a fresh download of mixarchive from {RELEASES}"
     py = console_python()
-    checkout = os.path.dirname(PKG_DIR)
-    if os.path.isfile(os.path.join(checkout, "pyproject.toml")):
+    if kind == "clone":
+        checkout = os.path.dirname(PKG_DIR)
         target = checkout if " " not in checkout else f'"{checkout}"'
         return f"{q(py)} -m pip install -e {target}"
-    if os.path.isfile(os.path.join(sys.prefix, "pipx_metadata.json")):
+    if kind == "pipx":
         # adds what's missing to the same environment (a full `pipx reinstall` rebuilds it,
         # possibly on another Python)
         return "pipx runpip mixarchive install mixarchive"

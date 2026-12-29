@@ -87,12 +87,20 @@ Your collections go in `Music\mixarchive` in your home folder unless you pick an
 **music folder** before adding the first one (on the Add screen, or `library_root` in
 `settings.json`). mixarchive's own files - settings, the list of collections, caches - are in
 `%APPDATA%\mixarchive` on Windows, `~/Library/Application Support/mixarchive` on macOS and
-`~/.local/share/mixarchive` on Linux; set `MIXARCHIVE_HOME` to use another folder.
+`~/.local/share/mixarchive` on Linux; set `MIXARCHIVE_HOME` to use another folder. The
+**About** button shows which folder this copy uses and how many collections are in it: two
+copies with different folders (say, one from pip and one from a clone) each see only their own.
 
-**Updating:** download the new app, or `pipx upgrade mixarchive`. When YouTube changes something and downloads
-start failing, a newer yt-dlp is usually the fix, before a new mixarchive is out:
-`pipx runpip mixarchive install -U yt-dlp`. If every download fails with "Sign in to confirm
-you're not a bot", a newer yt-dlp won't help: see [YouTube's bot check](#youtubes-bot-check-and-signing-in).
+**Updating:** once a day mixarchive checks whether a newer mixarchive or yt-dlp is out, and the
+**About** button gets a dot when one is. About shows both versions, a **Check for updates**
+button, and an **Update** button for what this copy can update itself: yt-dlp on any install
+that has pip, and mixarchive itself on pip and pipx installs (then reopen it). The app has
+yt-dlp built in, so it gets a link to the newest app instead. `mixarchive upgrade` does the
+same from the command line (`--check` only looks, `--ytdlp` updates yt-dlp alone). When YouTube
+changes something and downloads start failing, a newer yt-dlp is usually the fix, before a new
+mixarchive is out, and a failing download says so. If every download fails with "Sign in to
+confirm you're not a bot", a newer yt-dlp won't help: see
+[YouTube's bot check](#youtubes-bot-check-and-signing-in).
 
 ## Day to day
 
@@ -445,6 +453,7 @@ to the HLS copy of AAC 128k (format 234: same audio as 140, 16 kHz low-pass).
 | `list` | known collections |
 | `move NAME NEWROOT [--delete-old]` | relocate a collection (copy, check sizes, re-register; `--delete-old` compares every file byte for byte before removing the old copy) |
 | `clean-info [NAME...] [--apply]` | remove the stream links (signed for your IP address) from info files written before 0.3.6 (see Privacy); without `--apply` it only reports |
+| `upgrade [--check] [--ytdlp]` | update yt-dlp, and mixarchive itself on pip and pipx installs, to the newest versions on PyPI; `--check` only says what's newer |
 | `rbsync [NAME...] [--dry-run]` | put tracks + playlists straight into rekordbox's database (rekordbox closed); default: all collections |
 | `rbxml [NAME...] [--out PATH]` | the same playlists as a rekordbox XML file, for a manual import instead |
 | `merge SOURCE --into TARGET [--apply] [--keep-source]` | merge one rekordbox playlist into another (below; rekordbox closed) |
@@ -639,6 +648,10 @@ and it connects only to:
 - **The Internet Archive**, when you browse or install a skin.
 - **Modland**, only for collections with MOD renders turned on.
 - **Google Fonts**, for the typefaces of the classic page.
+- **PyPI**, at most once a day, to see whether a newer mixarchive or yt-dlp is out (the check
+  sends nothing but a request for each package's version). About's "check once a day" turns
+  it off (`check_updates` in `settings.json`); pressing Update downloads the new version from
+  PyPI.
 
 yt-dlp's info files (`_mixarchive\info\<id>.info.json`) list every stream link YouTube offered
 for a video, and each link is signed for the IP address that downloaded it. The automatic

@@ -1,4 +1,5 @@
 import http.client
+import json
 import threading
 import unittest
 from unittest import mock
@@ -42,6 +43,42 @@ class Server(unittest.TestCase):
         status = conn.getresponse().status
         conn.close()
         return status
+
+    def post(self, path, body):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        conn.request("POST", path, body=json.dumps(body), headers={
+            "Host": f"127.0.0.1:{self.port}", "X-Token": self.token, "Content-Type": "application/json"})
+        r = conn.getresponse()
+        status, data = r.status, r.read()
+        conn.close()
+        return status, json.loads(data or b"{}")
+
+    def get_json(self, path):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        conn.request("GET", path, headers={"Host": f"127.0.0.1:{self.port}", "X-Token": self.token})
+        r = conn.getresponse()
+        status, data = r.status, json.loads(r.read() or b"{}")
+        conn.close()
+        return status, data
+
+    def test_the_about_panel_gets_its_facts_without_asking_pypi(self):
+        with mock.patch.object(gui.updates, "latest", side_effect=AssertionError("no network here")):
+            status, about = self.get_json("/api/about")
+        self.assertEqual(status, 200)
+        for key in ("version", "python", "install", "data_folder", "data_folder_from", "collections", "updates",
+                    "can_update", "releases"):
+            self.assertIn(key, about)
+        self.assertEqual(about["updates"]["mixarchive"]["current"], about["version"])
+
+    def test_the_daily_check_switch_takes_true_or_false_only(self):
+        saved = []
+        with mock.patch.object(gui, "save_setting", side_effect=lambda k, v: saved.append((k, v))):
+            self.assertEqual(self.post("/api/updates/daily", {"on": "no"})[0], 400)
+            self.assertEqual(self.post("/api/updates/daily", {"on": False})[0], 200)
+        self.assertEqual(saved, [("check_updates", False)])
+
+    def test_the_window_may_run_upgrade(self):
+        self.assertIn("upgrade", gui.COMMANDS)
 
     def test_the_token_opens_the_api(self):
         self.assertEqual(self.get("/api/job", self.token), 200)

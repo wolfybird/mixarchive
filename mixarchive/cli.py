@@ -22,7 +22,8 @@ runs every collection then `rbsync` (tracks + playlists into rekordbox), `files`
 moves the files behind rekordbox's collection, `merge` merges one rekordbox playlist into
 another, and `gui` does all of it in the browser (`app`: in a window of its own, with skins).
 `clean-info` strips the signed stream links (they carry your IP address) from info files that
-mixarchive wrote before 0.3.6; newer ones never keep them.
+mixarchive wrote before 0.3.6; newer ones never keep them. `upgrade` updates yt-dlp (and
+mixarchive itself, where it can) to the newest versions.
 """
 import argparse
 import csv
@@ -1300,6 +1301,45 @@ def cmd_clean_info(a):
         print("run it again with --apply to write that")
 
 
+def cmd_upgrade(a):
+    """Is a newer mixarchive or yt-dlp out? Updates what this install can update in place (yt-dlp
+    with pip in its own environment; mixarchive on pip and pipx installs) and says how for the
+    rest. --check only looks; --ytdlp leaves mixarchive itself alone."""
+    import subprocess
+    from . import updates
+    st = updates.check(force=True)
+    if st["error"]:
+        print(f"  !! {st['error']}")
+    for key, name in (("mixarchive", "mixarchive"), ("ytdlp", "yt-dlp")):
+        v = st[key]
+        note = (f"{v['latest']} is out" if v["newer"] else "the newest" if v["latest"] else "newest not known")
+        print(f"  {name:10} {v['current'] or 'not found'}  ({note})")
+    if a.check:
+        return
+    jobs = [("ytdlp", "yt-dlp", updates.ytdlp_update_cmd())]
+    if not a.ytdlp:
+        jobs.append(("mixarchive", "mixarchive", updates.mixarchive_update_cmd()))
+    updated, failed = [], False
+    for key, name, cmd in jobs:
+        if st[key]["newer"] and cmd:
+            print(f"== updating {name}: {subprocess.list2cmdline(cmd)}", flush=True)
+            r = subprocess.run([*cmd, "--disable-pip-version-check"] if "pip" in cmd else cmd)
+            failed |= r.returncode != 0
+            if r.returncode == 0:
+                updated.append(key)
+    for key, words in updates.how_to_update(st).items():
+        if not (key == "mixarchive" and a.ytdlp):
+            print(f"  {'yt-dlp' if key == 'ytdlp' else key}: {words}")
+    if "ytdlp" in updated:
+        print(f"  yt-dlp is now {updates.ytdlp_version() or 'updated'}")
+    if "mixarchive" in updated:
+        print("  mixarchive is updated: close the window (or the command) and open it again to use the new version")
+    if not updated and not failed and not any(st[k]["newer"] for k in ("mixarchive", "ytdlp")):
+        print("  nothing to update")
+    if failed:
+        raise SystemExit(1)
+
+
 def _pipeline(a):
     # tracklists again after fetch: singles' years come from the downloaded metadata,
     # and unmixed CDs need the original for silence detection
@@ -1438,6 +1478,11 @@ def main(argv=None):
     p.add_argument("--delete-old", action="store_true",
                    help="remove the old copy once every file matches")
     p.set_defaults(fn=cmd_move)
+
+    p = sub.add_parser("upgrade", help="update yt-dlp (and mixarchive itself, where it can) to the newest versions")
+    p.add_argument("--check", action="store_true", help="only say what's newer")
+    p.add_argument("--ytdlp", action="store_true", help="only yt-dlp, not mixarchive itself")
+    p.set_defaults(fn=cmd_upgrade)
 
     p = sub.add_parser("clean-info", help="strip the stream links (signed for your IP address) from "
                                           "info files written before 0.3.6")

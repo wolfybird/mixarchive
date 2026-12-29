@@ -8,6 +8,7 @@ from the address it opens with (another web page can't drive it).
 import glob
 import json
 import os
+import platform
 import re
 import secrets
 import signal
@@ -20,9 +21,10 @@ from collections import Counter
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
-from . import rbxml, singles, skins, yt
+from . import __version__, rbxml, singles, skins, updates, yt
 from .collection import Collection, library, library_root
-from .util import APP_DIR, NO_WINDOW, console_python, reinstall_hint, rekordbox_running, save_setting
+from .util import (APP_DIR, NO_WINDOW, PKG_DIR, RELEASES, console_python, install_kind, reinstall_hint,
+                   rekordbox_running, save_setting)
 
 PAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "gui.html")
 # the GUI's designs (hybrid is the default; "/" is the classic page, which has the skins); they
@@ -32,9 +34,9 @@ PAGE_NAMES = {"hybrid": "/hybrid", "radio": "/radio", "panel": "/panel", "music"
 PAGES = {"/": ("gui.html", "text/html"), "/music": ("gui_music.html", "text/html"),
          "/radio": ("gui_radio.html", "text/html"), "/panel": ("gui_panel.html", "text/html"),
          "/hybrid": ("gui_hybrid.html", "text/html"), "/skin.js": ("gui_skin.js", "text/javascript"),
-         "/progress.js": ("gui_progress.js", "text/javascript")}
+         "/progress.js": ("gui_progress.js", "text/javascript"), "/about.js": ("gui_about.js", "text/javascript")}
 COMMANDS = {"add", "update", "run", "resolve", "tracklists", "fetch", "art", "split", "status",
-            "verify", "rbsync", "files", "merge", "list", "monitor", "youtube"}
+            "verify", "rbsync", "files", "merge", "list", "monitor", "youtube", "upgrade"}
 MONITOR_REPORT = os.path.join(APP_DIR, "cache", "monitor", "report.json")    # rbmonitor.py writes it
 REKORDBOX_EXE = (r"C:\Program Files\Pioneer\rekordbox *\rekordbox.exe" if os.name == "nt"
                  else "/Applications/rekordbox */rekordbox.app")
@@ -162,6 +164,32 @@ def overview():
             "youtube": youtube}
 
 
+def about(state=None):
+    """The About panel: versions, how this copy is installed, where its data lives (two copies
+    with different data folders look like lost collections), and the last update check
+    (state: a fresh one; else the last answer, without asking PyPI)."""
+    state = state or updates.check(network=False)
+    home = os.path.normcase(APP_DIR)
+    where = ("set by MIXARCHIVE_HOME" if os.environ.get("MIXARCHIVE_HOME")
+             else "the clone's own folder" if home == os.path.normcase(os.path.dirname(PKG_DIR))
+             else "this user's app-data folder")
+    return {"version": __version__, "python": platform.python_version(), "install": install_kind(),
+            "data_folder": APP_DIR, "data_folder_from": where, "collections": len(library()),
+            "library_root": library_root(), "updates": state, "releases": RELEASES,
+            "can_update": {"ytdlp": bool(updates.ytdlp_update_cmd()), "mixarchive": bool(updates.mixarchive_update_cmd())},
+            "how": updates.how_to_update(state)}
+
+
+def daily_update_check():
+    """At most once a day, in the background when the GUI opens (settings.json: check_updates)."""
+    def run():
+        try:
+            updates.check()
+        except Exception:       # offline or anything else: the About panel says when it last knew
+            pass
+    threading.Thread(target=run, daemon=True).start()
+
+
 def journals():
     backups = os.path.join(os.path.dirname(library_root()), "_rekordbox backups")
     out = []
@@ -244,6 +272,8 @@ def make_server(port=8765):
                     return self._send(200, {"report": None})
             if url.path == "/api/journals":
                 return self._send(200, journals())
+            if url.path == "/api/about":
+                return self._send(200, about())
             if url.path == "/api/skins":
                 try:
                     default = (skins.default_skin() or {}).get("id")
@@ -301,6 +331,13 @@ def make_server(port=8765):
             if url.path == "/api/stop":
                 job.stop()
                 return self._send(200, job.state(len(job.lines)))
+            if url.path == "/api/updates/check":     # About > Check for updates: ask PyPI now
+                return self._send(200, about(updates.check(force=True)))
+            if url.path == "/api/updates/daily":     # About's switch for the daily check
+                if not isinstance(body.get("on"), bool):
+                    return self._send(400, {"error": "on: true or false"})
+                save_setting("check_updates", body["on"])
+                return self._send(200, about())
             if url.path == "/api/settings":      # first run: where the music goes
                 root = body.get("library_root")
                 if library() or not isinstance(root, str) or not os.path.isabs(root.strip()):
@@ -372,6 +409,7 @@ def serve(port=8765, open_browser=True, page=DEFAULT_PAGE):
     server, address, job = make_server(port)
     stop_job_on_signals(job)
     address = address.replace("/?t=", f"{page}?t=", 1)
+    daily_update_check()
     print(f"mixarchive GUI: {address}\n(keep this window open while you use it; Ctrl+C stops it)", flush=True)
     if open_browser:
         webbrowser.open(address)
@@ -399,6 +437,7 @@ def window(port=8765, page=DEFAULT_PAGE):
     stop_job_on_signals(job)
     address = address.replace("/?t=", f"{page}?t=", 1)
     threading.Thread(target=server.serve_forever, daemon=True).start()
+    daily_update_check()
     print(f"mixarchive app: {address}", flush=True)
     win = webview.create_window("mixarchive", address, width=1280, height=880, min_size=(860, 600))
 

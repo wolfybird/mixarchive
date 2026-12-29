@@ -1,0 +1,161 @@
+"""Is a newer mixarchive or yt-dlp out, and how to get it. PyPI is asked at most once a day (and
+whenever the About panel's Check for updates is pressed); settings.json's check_updates turns
+the daily check off. Updating runs pip in the environment each one lives in: yt-dlp on every
+install that has pip, mixarchive on pip and pipx installs. The standalone app can't replace
+itself or the yt-dlp inside it, so it gets a link to the newest download instead."""
+import importlib.util
+import json
+import os
+import re
+import shutil
+import site
+import subprocess
+import sys
+import sysconfig
+import time
+import urllib.request
+
+from . import __version__
+from .util import APP_DIR, EXE, FROZEN, NO_WINDOW, RELEASES, console_python, install_kind, load_json, save_json, \
+    settings, ytdlp_cmd
+
+CACHE = os.path.join(APP_DIR, "cache", "updates.json")
+DAY = 24 * 3600
+PYPI = "https://pypi.org/pypi/{}/json"
+
+
+def version_key(v):
+    """2026.12.12 -> (2026, 12, 12); 0.3.10 sorts after 0.3.9, as text wouldn't."""
+    return tuple(int(x) for x in re.findall(r"\d+", v or ""))
+
+
+def is_newer(latest, current):
+    return bool(latest and current) and version_key(latest) > version_key(current)
+
+
+def latest(name, timeout=6):
+    """The newest release of a package on PyPI (stable releases only)."""
+    req = urllib.request.Request(PYPI.format(name), headers={
+        "User-Agent": f"mixarchive/{__version__} (update check)", "Accept": "application/json"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.load(r)["info"]["version"]
+
+
+def _own_ytdlp(s):
+    """s["ytdlp"] is the yt-dlp that came with this mixarchive (same environment, or the app's)."""
+    if FROZEN:
+        return s["ytdlp"] == console_python()
+    where = os.path.normcase(os.path.dirname(os.path.abspath(s["ytdlp"])))
+    return where in {os.path.normcase(d) for d in (os.path.dirname(sys.executable), sysconfig.get_path("scripts")) if d}
+
+
+def ytdlp_version(s=None):
+    """The version of the yt-dlp mixarchive runs, or None. Read from the package's own file when
+    it's this environment's (a running program keeps an imported module's old version), else
+    asked of the program."""
+    s = s or settings()
+    if _own_ytdlp(s):
+        spec = importlib.util.find_spec("yt_dlp")
+        for d in (spec.submodule_search_locations or []) if spec else []:
+            path = os.path.join(d, "version.py")
+            if os.path.isfile(path):
+                with open(path, encoding="utf-8") as fh:
+                    m = re.search(r"""__version__\s*=\s*['"]([^'"]+)""", fh.read())
+                if m:
+                    return m.group(1)
+        if FROZEN:                     # inside the app's archive: it can't change while it runs
+            try:
+                from yt_dlp.version import __version__ as v
+                return v
+            except ImportError:
+                return None
+    try:
+        r = subprocess.run([*ytdlp_cmd(s), "--version"], capture_output=True, text=True, timeout=60,
+                           creationflags=NO_WINDOW)
+        out = r.stdout.strip().splitlines()
+        return out[0].strip() if r.returncode == 0 and out else None
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def _user_site(module_dir):
+    try:
+        return os.path.normcase(os.path.abspath(module_dir)).startswith(os.path.normcase(site.getusersitepackages()))
+    except Exception:
+        return False
+
+
+def ytdlp_update_cmd(s=None):
+    """The command that updates the yt-dlp mixarchive runs, or None where this install can't:
+    the app (its yt-dlp is built in), or a yt-dlp without a Python beside it."""
+    s = s or settings()
+    if FROZEN:
+        return None
+    if _own_ytdlp(s):
+        py = console_python()
+        spec = importlib.util.find_spec("yt_dlp")
+        user = bool(spec and spec.submodule_search_locations and _user_site(list(spec.submodule_search_locations)[0]))
+    else:                               # settings.json names a yt-dlp in another environment
+        folder = os.path.dirname(os.path.abspath(s["ytdlp"]))
+        py = next((p for p in (os.path.join(folder, "python" + EXE), os.path.join(os.path.dirname(folder), "python" + EXE))
+                   if os.path.isfile(p)), None)
+        user = False
+        if not py:
+            return None
+    return [py, "-m", "pip", "install", "--upgrade", *(["--user"] if user else []), "yt-dlp[default]"]
+
+
+def mixarchive_update_cmd():
+    """The command that updates mixarchive itself, or None: the app (a new download) and a
+    clone (its own copy of the code: git pull, or your edits)."""
+    kind = install_kind()
+    if kind == "pipx":
+        pipx = shutil.which("pipx")
+        return [pipx, "upgrade", "mixarchive"] if pipx else None
+    if kind == "pip":
+        here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        return [console_python(), "-m", "pip", "install", "--upgrade", *(["--user"] if _user_site(here) else []), "mixarchive"]
+    return None
+
+
+def check(force=False, s=None, network=True):
+    """What's installed and what's out: {"mixarchive": {"current", "latest", "newer"},
+    "ytdlp": {...}, "checked": time or None, "error": why PyPI didn't answer, or None,
+    "enabled": the daily check, "install": install_kind()}. PyPI is asked when force, or
+    when the daily check is on and the last answer is a day old (never with network=False);
+    else the last answer counts."""
+    s = s or settings()
+    enabled = s.get("check_updates", True) is not False
+    known = load_json(CACHE, {}) or {}
+    if force or (network and enabled and time.time() - (known.get("checked") or 0) > DAY):
+        fresh = {"checked": time.time(), "error": None}
+        for name, key in (("mixarchive", "mixarchive"), ("yt-dlp", "ytdlp")):
+            try:
+                fresh[key] = latest(name)
+            except Exception as e:        # offline, PyPI down: say so in the panel, check again tomorrow
+                fresh[key], fresh["error"] = known.get(key), f"PyPI didn't answer ({e})"
+        try:
+            save_json(CACHE, fresh)
+        except OSError:
+            pass
+        known = fresh
+    ytdlp = ytdlp_version(s)
+    return {"mixarchive": {"current": __version__, "latest": known.get("mixarchive"),
+                           "newer": is_newer(known.get("mixarchive"), __version__)},
+            "ytdlp": {"current": ytdlp, "latest": known.get("ytdlp"), "newer": is_newer(known.get("ytdlp"), ytdlp)},
+            "checked": known.get("checked"), "error": known.get("error"), "enabled": enabled,
+            "install": install_kind()}
+
+
+def how_to_update(state):
+    """Plain words for what can't be done here, per package: {"mixarchive": str, "ytdlp": str}."""
+    kind = state["install"]
+    out = {}
+    if state["mixarchive"]["newer"] and not mixarchive_update_cmd():
+        out["mixarchive"] = (f"download the new app: {RELEASES}" if kind == "app"
+                             else "update the clone: git pull (or your own copy of the code)" if kind == "clone"
+                             else "pipx upgrade mixarchive")
+    if state["ytdlp"]["newer"] and not ytdlp_update_cmd():
+        out["ytdlp"] = (f"the app has yt-dlp built in: the newest app comes with a newer one ({RELEASES})"
+                        if kind == "app" else "update the yt-dlp settings.json names, the way it was installed")
+    return out
