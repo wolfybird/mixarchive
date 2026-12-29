@@ -145,6 +145,13 @@ td.r, th.r { text-align: right; font-variant-numeric: tabular-nums; }
 .kind { font-size: 11.5px; padding: 1px 7px; border-radius: var(--radius-pill); background: var(--chip); color: var(--muted); }
 .muted { color: var(--muted); } .small { font-size: 12.5px; }
 .links { max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dest { white-space: nowrap; }
+.linkish { background: none; background-image: none; border: 0; box-shadow: none; padding: 0; margin: 0; color: var(--accent);
+  cursor: pointer; font: inherit; text-align: left; width: auto; height: auto; min-width: 0; text-decoration: underline dotted; }
+.dest-row td { background: var(--chip); }
+.dest-row dl { display: grid; grid-template-columns: max-content 1fr; gap: 3px 16px; margin: 2px 0; }
+.dest-row dt { color: var(--muted); } .dest-row dd { margin: 0; overflow-wrap: anywhere; }
+.dest-row .path { font-family: var(--mono); font-size: .92em; user-select: all; }
 .actions { white-space: nowrap; }
 label.field { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: var(--muted); }
 input[type=text], textarea, select { font: inherit; color: var(--ink); background: var(--bg);
@@ -377,7 +384,7 @@ kbd { font: 12px var(--mono); background: var(--chip); padding: 1px 5px; border-
         <span class="muted small">Update = new uploads → download → tracklists → art → split, for every collection.</span>
       </div>
       <div class="table-wrap"><table>
-        <thead><tr><th>Collection</th><th>Sources</th><th class="r" title="downloaded / found">Mixes</th><th class="r" title="exported (dups and skips aside)">Singles</th>
+        <thead><tr><th>Collection</th><th>Sources</th><th title="where its files go: click one for the folders">Destination</th><th class="r" title="downloaded / found">Mixes</th><th class="r" title="exported (dups and skips aside)">Singles</th>
           <th class="r">In playlist</th><th class="r">GB</th><th></th></tr></thead>
         <tbody id="collections"><tr><td colspan="7" class="muted">Loading…</td></tr></tbody>
       </table></div>
@@ -478,6 +485,10 @@ kbd { font: 12px var(--mono); background: var(--chip); padding: 1px 5px; border-
   </section>
 
   <section class="panel" id="tab-files">
+    <div class="card">
+      <h2>Where things live</h2>
+      <div data-places></div>
+    </div>
     <div class="card">
       <h2>Where rekordbox's files live</h2>
       <div class="note warn" id="mirrorNote" hidden></div>
@@ -595,7 +606,7 @@ kbd { font: 12px var(--mono); background: var(--chip); padding: 1px 5px; border-
 </div>
 <div id="toast" role="alert" hidden></div>
 
-<script>for (const f of ["/progress.js", "/about.js"]) { const s = document.createElement("script"); s.src = f + location.search; document.head.append(s); }</script>
+<script>for (const f of ["/progress.js", "/about.js", "/places.js"]) { const s = document.createElement("script"); s.src = f + location.search; document.head.append(s); }</script>
 <script>
 (() => {
   const token = new URLSearchParams(location.search).get("t") || "";
@@ -1102,19 +1113,47 @@ kbd { font: 12px var(--mono); background: var(--chip); padding: 1px 5px; border-
     p.querySelector("span:last-child").textContent = state.rbOpen ? "rekordbox open" : "rekordbox closed";
     $("#stepSyncState").textContent = state.rbOpen ? "rekordbox is open: close it to sync" : "";
   }
+  // a collection's destination: its folder, its originals, a folder of tracks per format, and
+  // the rekordbox playlists they go into (the Destination column opens a row of these)
+  const openDest = new Set();
+  // "MP3 320 → rekordbox (2) + FLAC copy": only the MP3s go to rekordbox (rbsync, rbxml)
+  function destLabel(c) {
+    const outs = c.outputs || [], pl = c.playlists || [], mp3 = outs.find(o => o.rekordbox), copies = outs.filter(o => !o.rekordbox);
+    const main = mp3 ? esc(mp3.format) + (pl.length ? " → rekordbox" + (pl.length > 1 ? ` (${pl.length})` : "") : "") : "not in rekordbox";
+    return main + (copies.length ? " + " + copies.map(o => esc(o.format)).join(" + ") + " copy" : "");
+  }
+  function showDest(b) {
+    const tr = b.closest("tr"), next = tr.nextElementSibling, open = openDest.has(b.dataset.dest);
+    if (next && next.classList.contains("dest-row")) next.remove();
+    b.setAttribute("aria-expanded", String(open));
+    if (!open) return;
+    const c = state.collections.find(x => x.name === b.dataset.dest); if (!c) return;
+    const row = document.createElement("tr");
+    row.className = "dest-row";
+    row.innerHTML = `<td colspan="8"><dl>
+      <dt>Folder</dt><dd class="path">${esc(c.root)}</dd>
+      <dt>Originals</dt><dd class="path">${esc(c.originals || c.root)}</dd>
+      ${(c.outputs || []).map(o => `<dt>${esc(o.format)}</dt><dd><span class="path">${esc(o.path)}</span>${o.rekordbox ? ""
+        : ' <span class="muted">(a copy: rekordbox gets the MP3s)</span>'}</dd>`).join("")}
+      <dt>rekordbox</dt><dd>${(c.playlists || []).map(p => `${esc(p.name)} <span class="muted">(${num(p.tracks)} tracks)</span>`).join(" · ") || "–"}</dd>
+    </dl></td>`;
+    tr.after(row);
+  }
   function renderCollections() {
     const tb = $("#collections");
     tb.innerHTML = state.collections.map(c => {
-      if (c.error) return `<tr><td>${esc(c.name)}</td><td colspan="6" class="muted">${esc(c.error)}</td></tr>`;
+      if (c.error) return `<tr><td>${esc(c.name)}</td><td colspan="7" class="muted">${esc(c.error)}</td></tr>`;
       const s = c.singles || {}, total = Object.values(s).reduce((a, b) => a + b, 0);
       const notes = [s.check && s.check + " to check", s.dup && s.dup + " dup", s.skip && s.skip + " skipped"].filter(Boolean);
       const singles = total ? `${num((s.ok || 0) + (s.check || 0) + (s.manual || 0))}` +
         (notes.length ? `<div class="muted small">${notes.join(" · ")}</div>` : "") : "–";
       const pl = c.playlists || [], tracks = pl.reduce((a, p) => a + p.tracks, 0), bytes = pl.reduce((a, p) => a + p.bytes, 0);
-      const links = c.links || [];
+      const links = c.links || [], outs = c.outputs || [];
       return `<tr>
         <td><b>${esc(c.name)}</b> <span class="kind">${esc(c.kind)}</span>${c.label ? `<div class="muted small">Label: ${esc(c.label)}</div>` : ""}</td>
         <td class="links small" title="${esc(links.join("\n"))}">${links.length > 1 ? links.length + " sources" : esc(links[0] || "–")}</td>
+        <td class="dest small"><button type="button" class="linkish" data-dest="${esc(c.name)}" aria-expanded="false"
+          title="${esc([c.root, ...outs.map(o => o.path)].join("\n"))}">${destLabel(c)}</button></td>
         <td class="r">${c.mixes ? `${num(c.mixes_fetched)} / ${num(c.mixes)}` : "–"}${c.skipped ? `<div class="muted small">${num(c.skipped)} skipped</div>` : ""}</td>
         <td class="r">${singles}</td>
         <td class="r">${num(tracks)}${pl.length > 1 ? `<div class="muted small">${pl.length} playlists</div>` : ""}</td>
@@ -1122,10 +1161,14 @@ kbd { font: 12px var(--mono); background: var(--chip); padding: 1px 5px; border-
         <td class="actions"><button class="btn small" data-c-run="${esc(c.name)}">Update</button>
           <button class="btn small" data-c-status="${esc(c.name)}">Status</button>
           <button class="btn small" data-c-open="${esc(c.name)}">Folder</button></td></tr>`;
-    }).join("") || `<tr><td colspan="7" class="muted">No collections yet: add some links.</td></tr>`;
+    }).join("") || `<tr><td colspan="8" class="muted">No collections yet: add some links.</td></tr>`;
     tb.querySelectorAll("[data-c-run]").forEach(b => { b.dataset.run = "x"; b.addEventListener("click", () => run(["update", "--no-rbsync", b.dataset.cRun])); });
     tb.querySelectorAll("[data-c-status]").forEach(b => b.addEventListener("click", () => run(["status", b.dataset.cStatus])));
     tb.querySelectorAll("[data-c-open]").forEach(b => b.addEventListener("click", () => api("/api/open", { what: "folder", name: b.dataset.cOpen }).catch(e => say(e.message))));
+    tb.querySelectorAll("[data-dest]").forEach(b => {
+      b.addEventListener("click", () => { openDest.has(b.dataset.dest) ? openDest.delete(b.dataset.dest) : openDest.add(b.dataset.dest); showDest(b); });
+      if (openDest.has(b.dataset.dest)) showDest(b);      // stays open across the refreshes
+    });
     if (state.job) renderJob({ ...state.job, lines: [] });
   }
   function fillCollectionSelect() {

@@ -143,6 +143,16 @@ tabs are **Collections**, **Add sources**, **rekordbox** (including Merge playli
 **Library files** (the `files` tool below); merging and the files tool are only there for
 now.
 
+**Where things live:** Library files opens with a map of everything mixarchive keeps and
+where: how the music moves (YouTube, the collections, rekordbox's database, the players'
+exports) and each backup (`backups`, `usb_mirror` and `stick_snapshots` in `settings.json`,
+and the copies of rekordbox's database it makes before each write), then one card per drive
+with its free space (nearly full drives are flagged) and every folder on it, each with an Open
+button. About › Where things live shows the same map in every design. In Collections, the
+**Destination** column (in the other designs, a collection's Destination) shows where its
+files go: its originals, a folder of tracks per format, and the rekordbox playlists the MP3
+folder fills (a FLAC folder is a copy: rekordbox gets the MP3s).
+
 Every design runs the CLI's own commands one at a time, with their output alongside;
 anything that writes to rekordbox is disabled while rekordbox is open. While a command runs,
 a progress bar shows the collection, the step and its count, with an estimate of the time

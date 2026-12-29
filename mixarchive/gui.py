@@ -21,8 +21,9 @@ from collections import Counter
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
-from . import __version__, rbxml, singles, skins, updates, yt
+from . import __version__, places, rbxml, singles, skins, updates, yt
 from .collection import Collection, library, library_root
+from .split import FORMATS
 from .util import (APP_DIR, NO_WINDOW, PKG_DIR, RELEASES, console_python, install_kind, reinstall_hint,
                    rekordbox_running, save_setting)
 
@@ -34,7 +35,8 @@ PAGE_NAMES = {"hybrid": "/hybrid", "radio": "/radio", "panel": "/panel", "music"
 PAGES = {"/": ("gui.html", "text/html"), "/music": ("gui_music.html", "text/html"),
          "/radio": ("gui_radio.html", "text/html"), "/panel": ("gui_panel.html", "text/html"),
          "/hybrid": ("gui_hybrid.html", "text/html"), "/skin.js": ("gui_skin.js", "text/javascript"),
-         "/progress.js": ("gui_progress.js", "text/javascript"), "/about.js": ("gui_about.js", "text/javascript")}
+         "/progress.js": ("gui_progress.js", "text/javascript"), "/about.js": ("gui_about.js", "text/javascript"),
+         "/places.js": ("gui_places.js", "text/javascript")}
 COMMANDS = {"add", "update", "run", "resolve", "tracklists", "fetch", "art", "split", "status",
             "verify", "rbsync", "files", "merge", "list", "monitor", "youtube", "upgrade"}
 MONITOR_REPORT = os.path.join(APP_DIR, "cache", "monitor", "report.json")    # rbmonitor.py writes it
@@ -140,7 +142,12 @@ def collection_info(name, root):
     playlists = []
     for pl, files in rbxml.collection_files(c):
         playlists.append({"name": pl, "tracks": len(files), "bytes": sum(os.path.getsize(f) for f in files)})
+    # where its files go: the originals, then a folder of tracks per format (their rekordbox
+    # playlists are the "playlists" above)
+    outputs = [{"format": FORMATS[f][0], "path": os.path.join(c.out_root, FORMATS[f][0]), "rekordbox": f == "mp3"}
+               for f in c.config.get("formats") or ["mp3"] if f in FORMATS]     # rbsync / rbxml use the MP3s only
     return {"name": name, "root": root, "kind": kind, "label": c.config.get("label", ""),
+            "originals": os.path.normpath(c.originals), "outputs": outputs,
             "genre": c.config.get("genre", ""), "links": links,
             "mixes": len(mixes),
             "mixes_fetched": sum(1 for s in mixes if c.original(s) and os.path.exists(c.original(s))),
@@ -149,11 +156,16 @@ def collection_info(name, root):
             "playlists": playlists}
 
 
+_sizes = {}      # collection name -> (tracks, bytes), from the last overview (the pages ask every 15 s)
+
+
 def overview():
     out = []
     for name, root in library().items():
         try:
-            out.append(collection_info(name, root))
+            info = collection_info(name, root)
+            out.append(info)
+            _sizes[name] = (sum(p["tracks"] for p in info["playlists"]), sum(p["bytes"] for p in info["playlists"]))
         except Exception as e:      # a half-made collection shouldn't hide the others
             out.append({"name": name, "root": root, "error": str(e)})
     try:            # the spare YouTube account yt-dlp signs in with, and Firefox's profiles to pick from
@@ -180,6 +192,16 @@ def about(state=None):
             "how": updates.how_to_update(state)}
 
 
+def where_things_live():
+    """The map in Library files and About: places.places(), with each collection's tracks and size
+    as the last overview counted them (counting again would stat every split file)."""
+    found = places.places()
+    for p in found["places"]:
+        if p["kind"] == "collection" and p["name"] in _sizes:
+            p["tracks"], p["bytes"] = _sizes[p["name"]]
+    return found
+
+
 def daily_update_check():
     """At most once a day, in the background when the GUI opens (settings.json: check_updates)."""
     def run():
@@ -204,6 +226,13 @@ def _version(path):
     """(7, 10, 1) for a folder named "rekordbox 7.10.1": so 7.10 sorts after 7.9, as text wouldn't."""
     m = re.search(r"rekordbox (\d+(?:\.\d+)*)", path)
     return tuple(int(x) for x in m.group(1).split(".")) if m else ()
+
+
+def open_folder(folder):
+    if os.name == "nt":
+        os.startfile(folder)
+    else:
+        subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", folder])
 
 
 def open_rekordbox():
@@ -274,6 +303,8 @@ def make_server(port=8765):
                 return self._send(200, journals())
             if url.path == "/api/about":
                 return self._send(200, about())
+            if url.path == "/api/places":
+                return self._send(200, where_things_live())
             if url.path == "/api/skins":
                 try:
                     default = (skins.default_skin() or {}).get("id")
@@ -351,11 +382,12 @@ def make_server(port=8765):
                     if body.get("what") == "rekordbox":
                         open_rekordbox()
                     elif body.get("what") == "folder" and body.get("name") in library():
-                        folder = library()[body["name"]]
-                        if os.name == "nt":
-                            os.startfile(folder)
-                        else:
-                            subprocess.Popen(["open", folder])
+                        open_folder(library()[body["name"]])
+                    elif body.get("what") == "place" and isinstance(body.get("id"), str):
+                        folder = places.path_of(body["id"])      # only a place the map lists
+                        if not folder or not os.path.isdir(folder):
+                            return self._send(400, {"error": "that folder isn't there"})
+                        open_folder(folder)
                     else:
                         return self._send(400, {"error": "can't open that"})
                 except Exception as e:

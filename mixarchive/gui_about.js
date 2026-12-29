@@ -116,7 +116,9 @@ dialog.mxa::backdrop { background: #0008; }
   <dt>Collections</dt><dd>${empty ? `<span class="mxa-warn">none in this data folder.</span> <span class="mxa-small">If you have
     collections, another copy of mixarchive with its own data folder may be running: set MIXARCHIVE_HOME to the
     folder that has your library.json, or open the copy you used before.</span>` : esc(a.collections)}</dd>
-  ${a.library_root ? `<dt>New collections go to</dt><dd>${esc(a.library_root)}</dd>` : ""}</dl></div>
+  ${a.library_root ? `<dt>New collections go to</dt><dd>${esc(a.library_root)}</dd>` : ""}</dl>
+  <div class="mxa-row" style="margin-top:10px"><button type="button" data-places-open>Where things live</button>
+    <span class="mxa-small mxa-muted">a map of your drives, collections, rekordbox and backups</span></div></div>
 <div class="mxa-sec"><div class="mxa-label">Made by</div><ul>${MADE_BY.map(([n, h, url, what]) =>
     `<li><b>${esc(n)}</b> (${link(h, url)}): ${esc(what)}</li>`).join("")}</ul></div>
 <div class="mxa-sec"><div class="mxa-label">Built on</div><ul class="mxa-small">${BUILT_ON.map(([n, url, what]) => `<li>${link(n, url)}: ${esc(what)}</li>`).join("")}</ul>
@@ -136,6 +138,13 @@ dialog.mxa::backdrop { background: #0008; }
     badge();
     return info;
   }
+  function withPlaces(fn) {      // the map's script, loaded the first time it's asked for
+    if (window.mxPlaces) return fn(window.mxPlaces);
+    const s = document.createElement("script");
+    s.src = "/places.js" + location.search;
+    s.onload = () => window.mxPlaces && fn(window.mxPlaces);
+    document.head.append(s);
+  }
   const say = (text, cls) => { const m = dlg.querySelector("[data-msg]"); if (m) { m.className = "mxa-msg mxa-small " + (cls ? "mxa-" + cls : ""); m.textContent = text; } };
 
   btn.addEventListener("click", async () => {
@@ -149,6 +158,7 @@ dialog.mxa::backdrop { background: #0008; }
   dlg.addEventListener("click", async e => {
     const t = e.target;
     if (t === dlg || t.closest("[data-close]")) return dlg.close();      // the backdrop, or Close
+    if (t.closest("[data-places-open]")) { dlg.close(); return withPlaces(p => p.open()); }
     if (t.closest("[data-check]")) {
       say("Asking PyPI…");
       try { info = await api("/api/updates/check", {}); badge(); render(); say(info.updates.error ? "" : "Checked just now.", "good"); }

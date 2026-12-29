@@ -143,7 +143,13 @@
       ${syncRows().filter(r => r.col === c.name).map(r => `<tr><td>${esc(r.name)}</td><td class="r">${num(r.disk)}</td><td class="r">${num(r.rb)}</td><td class="r">${size(r.bytes)}</td></tr>`).join("") || `<tr><td colspan="4" class="muted">none yet</td></tr>`}
       </tbody></table>
       <h3 class="sec">Sources</h3>
-      <ul class="links">${(c.links || []).map(u => `<li><a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(u.replace(/^https?:\/\/(www\.)?/, ""))}</a></li>`).join("")}</ul>`);
+      <ul class="links">${(c.links || []).map(u => `<li><a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(u.replace(/^https?:\/\/(www\.)?/, ""))}</a></li>`).join("")}</ul>
+      <h3 class="sec">Destination</h3>
+      <dl class="spec links">
+        <dt>originals</dt><dd class="path">${esc(c.originals || c.root)}</dd>
+        ${(c.outputs || []).map(o => `<dt>${esc(o.format)}</dt><dd class="path">${esc(o.path)}${o.rekordbox ? "" : " (a copy: rekordbox gets the MP3s)"}</dd>`).join("")}
+        <dt>rekordbox</dt><dd class="keep-case">${(c.playlists || []).map(p => esc(p.name)).join(" · ") || "–"}</dd>
+      </dl>`);
   }
   function renderUpdate() {
     set("#updList", S.cols.map(c => {

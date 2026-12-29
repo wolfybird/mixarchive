@@ -347,6 +347,9 @@ footer { grid-area: bar; display: grid; grid-template-columns: minmax(180px, 1fr
     const rows = [
       ...(c.playlists || []).map(p => ({ t: p.name, s: "rekordbox playlist", a: `${num(p.tracks)} tracks`, b: size(p.bytes) })),
       ...(c.links || []).map(u => ({ t: `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(u.replace(/^https?:\/\/(www\.)?/, ""))}</a>`, s: "Source", a: "", b: "", raw: true })),
+      // where its files go: the originals, then a folder of tracks per format
+      { t: c.originals || c.root, s: "Destination · originals", a: "", b: "" },
+      ...(c.outputs || []).map(o => ({ t: o.path, s: "Destination · " + esc(o.format) + (o.rekordbox ? " · into rekordbox" : " · a copy, not in rekordbox"), a: "", b: "" })),
     ];
     $("#v-col").innerHTML = `
       <div style="background:linear-gradient(180deg,hsl(${h} 55% 34%) 0%,hsl(${h} 40% 16%) 70%,var(--panel) 100%)">
