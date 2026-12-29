@@ -77,6 +77,19 @@ class Server(unittest.TestCase):
             self.assertEqual(self.post("/api/updates/daily", {"on": False})[0], 200)
         self.assertEqual(saved, [("check_updates", False)])
 
+    def test_the_map_lists_the_places(self):
+        with mock.patch.object(gui.places, "find_sticks", return_value=[]):
+            status, found = self.get_json("/api/places")
+        self.assertEqual(status, 200)
+        self.assertIn("data", [p["id"] for p in found["places"]])
+        self.assertTrue(found["drives"])
+
+    def test_only_a_place_on_the_map_opens(self):
+        with mock.patch.object(gui.places, "find_sticks", return_value=[]), \
+                mock.patch.object(gui, "open_folder") as opened:
+            self.assertEqual(self.post("/api/open", {"what": "place", "id": "C:\\Windows"})[0], 400)
+            opened.assert_not_called()
+
     def test_the_window_may_run_upgrade(self):
         self.assertIn("upgrade", gui.COMMANDS)
 
