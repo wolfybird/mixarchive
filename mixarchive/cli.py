@@ -21,9 +21,12 @@ Around it: `add` turns YouTube links into collections (videos: youtube-picks), `
 runs every collection then `rbsync` (tracks + playlists into rekordbox), `files` checks /
 moves the files behind rekordbox's collection, `merge` merges one rekordbox playlist into
 another, and `gui` does all of it in the browser (`app`: in a window of its own, with skins).
+`clean-info` strips the signed stream links (they carry your IP address) from info files that
+mixarchive wrote before 0.3.6; newer ones never keep them.
 """
 import argparse
 import csv
+import filecmp
 import glob
 import os
 import re
@@ -34,7 +37,8 @@ from concurrent.futures import ThreadPoolExecutor
 from mutagen import File as MFile
 
 from . import __version__, art, modland, singles, tracklist, yt
-from .collection import Collection, known_video_ids, library, library_root, open_collection, register
+from .collection import (Collection, _inside, known_video_ids, library, library_root, open_collection,
+                         register)
 from .split import (FORMATS, TAGGERS, export, gain_db, get_cover, measured, mix_folder,
                     plan, read_image, split_mix, track_name, write_manifest)
 from .util import (AUDIO_EXTS, has_pyrekordbox, load_json, mmss, norm, plain_letters, rekordbox_running,
@@ -1121,16 +1125,34 @@ def cmd_app(a):
     gui.window(a.port, a.page)
 
 
+def _files_under(folder):
+    return [os.path.relpath(os.path.join(d, f), folder) for d, _, fs in os.walk(folder) for f in fs]
+
+
+def _remove_tree(path):
+    def unlock(fn, p, _exc):                # a read-only file (Windows): make it writable, then retry
+        os.chmod(p, 0o666)
+        fn(p)
+    if sys.version_info >= (3, 12):
+        shutil.rmtree(path, onexc=unlock)
+    else:
+        shutil.rmtree(path, onerror=unlock)
+
+
 def cmd_move(a):
     """Move a collection to a new root (e.g. another drive). Every path inside a
     collection is relative, so this is copy -> check sizes -> re-register; the old
-    copy is removed only with --delete-old (run `verify` on the new one first)."""
+    copy is removed only with --delete-old, once every file has been compared byte
+    for byte with its copy."""
     lib = library()
     name = a.collection if a.collection in lib else open_collection(a.collection).name
     src, dst = os.path.abspath(lib.get(name, a.collection)), os.path.abspath(a.dest)
     if os.path.normcase(src) == os.path.normcase(dst):
         raise SystemExit(f"{name} is already at {dst}")
-    files = [os.path.relpath(os.path.join(d, f), src) for d, _, fs in os.walk(src) for f in fs]
+    if _inside(dst, src) or _inside(src, dst):
+        # a copy inside the collection would copy itself, and --delete-old would then remove both
+        raise SystemExit(f"{dst} and {src} are inside one another: move it to a folder outside {src}")
+    files = _files_under(src)
     todo = [f for f in files if not (os.path.exists(os.path.join(dst, f)) and
             os.path.getsize(os.path.join(dst, f)) == os.path.getsize(os.path.join(src, f)))]
     size = sum(os.path.getsize(os.path.join(src, f)) for f in todo)
@@ -1144,14 +1166,63 @@ def cmd_move(a):
            os.path.getsize(os.path.join(dst, f)) != os.path.getsize(os.path.join(src, f))]
     if bad:
         raise SystemExit(f"  {len(bad)} files differ after copying, e.g. {bad[:3]} - old copy kept")
+    if a.delete_old:
+        print(f"  comparing all {len(files)} files with their copies, as the old copy goes next")
+        for i, f in enumerate(files, 1):
+            if not filecmp.cmp(os.path.join(src, f), os.path.join(dst, f), shallow=False):
+                raise SystemExit(f"  {f} differs from its copy - nothing changed, the old copy is kept")
+            if i % 1000 == 0:
+                print(f"   {i}/{len(files)}")
     register(name, dst)
     print(f"  {len(files)} files match; '{name}' now points to {dst}")
     if a.delete_old and os.path.isdir(src):
-        def unlock(fn, path, _):
-            os.chmod(path, 0o666)
-            fn(path)
-        shutil.rmtree(src, onerror=unlock)
+        new = sorted(set(_files_under(src)) - set(files))
+        if new:
+            raise SystemExit(f"  {len(new)} files appeared in {src} while copying, e.g. {new[:3]} - old copy kept")
+        _remove_tree(src)
         print(f"  removed {src}")
+
+
+def cmd_clean_info(a):
+    """Strip the signed stream links from the collections' .info.json files: each carries the IP
+    address that downloaded the video, and with the automatic captions they're most of the file.
+    mixarchive 0.3.6 and later strip new files as they're written; this does the older ones.
+    Only reports, unless --apply."""
+    lib = library()
+    unknown = [n for n in a.collections if n not in lib]
+    if unknown:
+        raise SystemExit(f"unknown collection: {', '.join(unknown)} (known: {', '.join(lib) or 'none'})")
+    total = [0, 0, 0, 0]                    # files, with links, bytes before, bytes after
+    for name in a.collections or lib:
+        try:
+            c = open_collection(name)
+        except SystemExit:
+            print(f"  {name}: skipped, its folder isn't there ({lib[name]})")
+            continue
+        n = changed = before = after = 0
+        failed = []
+        for p in sorted(glob.glob(c.p("info", "*.info.json"))):
+            try:
+                r = yt.clean_info(p, write=a.apply)
+            except OSError as e:            # e.g. open in another program
+                failed.append(f"{os.path.basename(p)} ({e})")
+                continue
+            if r is None:
+                failed.append(f"{os.path.basename(p)} (unreadable)")
+                continue
+            n += 1
+            changed += r[0]
+            before += r[1]
+            after += r[2]
+        if n or failed:
+            print(f"  {name}: {changed} of {n} files with links, {before / 1e6:.1f} MB -> {after / 1e6:.1f} MB"
+                  + (f"; {len(failed)} left as they are, e.g. {failed[0]}" if failed else ""))
+        total = [t + x for t, x in zip(total, (n, changed, before, after))]
+    n, changed, before, after = total
+    print(f"{'cleaned' if a.apply else 'would clean'} {changed} of {n} info files: "
+          f"{before / 1e9:.2f} GB -> {after / 1e9:.2f} GB")
+    if changed and not a.apply:
+        print("run it again with --apply to write that")
 
 
 def _pipeline(a):
@@ -1292,6 +1363,12 @@ def main(argv=None):
     p.add_argument("--delete-old", action="store_true",
                    help="remove the old copy once every file matches")
     p.set_defaults(fn=cmd_move)
+
+    p = sub.add_parser("clean-info", help="strip the stream links (signed for your IP address) from "
+                                          "info files written before 0.3.6")
+    p.add_argument("collections", nargs="*", help="collection names (default: all)")
+    p.add_argument("--apply", action="store_true", help="write it (default: only report)")
+    p.set_defaults(fn=cmd_clean_info)
 
     def coll(name, fn, help_, extra=()):
         p = sub.add_parser(name, help=help_)

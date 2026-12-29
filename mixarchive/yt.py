@@ -1,5 +1,6 @@
 """yt-dlp wrappers. Uses the Windows cert store (no-certifi) and UTF-8 output."""
 import glob
+import json
 import os
 import re
 import shutil
@@ -7,7 +8,20 @@ import subprocess
 import threading
 import time
 
-from .util import APP_DIR, EXE, settings, ytdlp_cmd
+from .util import APP_DIR, EXE, save_json, settings, ytdlp_cmd
+
+# yt-dlp's .info.json keeps every link YouTube offered: each stream's, each caption's. Those links
+# are signed for the IP address that asked for them (an ip= parameter) and expire within hours, so
+# they're of no use later and only give away where the download came from. The automatic captions
+# alone are most of the file. mixarchive drops them all as soon as yt-dlp writes the file; the
+# formats keep only what describes them (it reads format_id and abr).
+INFO_DROP = ("automatic_captions", "subtitles", "requested_subtitles", "requested_formats",
+             "requested_downloads", "url", "manifest_url", "fragment_base_url", "fragments",
+             "http_headers", "cookies")
+FORMAT_KEEP = ("format_id", "format_note", "ext", "acodec", "vcodec", "abr", "asr", "tbr",
+               "audio_channels", "language", "filesize", "filesize_approx")
+# ...and any other signed YouTube link, in a field a later yt-dlp may add
+SIGNED_LINK = re.compile(r"^https?://[^/\s]*(?:googlevideo|youtube)\.com/\S*?[?&/]ip[=/]", re.I)
 
 # YouTube's answer when it distrusts the connection (or the signed-in account), its rate limit and
 # its captcha: every video request then fails until it lifts, so a run stops at the first one.
@@ -370,6 +384,52 @@ def kind_of(url):
     return None, u
 
 
+def _unsigned(o):
+    if isinstance(o, dict):
+        return {k: _unsigned(v) for k, v in o.items() if not (isinstance(v, str) and SIGNED_LINK.match(v))}
+    if isinstance(o, list):
+        return [_unsigned(v) for v in o if not (isinstance(v, str) and SIGNED_LINK.match(v))]
+    return o
+
+
+def cleaned_info(info):
+    """An info.json's data without the signed links and captions (see INFO_DROP)."""
+    out = {k: v for k, v in info.items() if k not in INFO_DROP}
+    if isinstance(out.get("formats"), list):
+        out["formats"] = [{k: f[k] for k in FORMAT_KEEP if k in f} for f in out["formats"] if isinstance(f, dict)]
+    return _unsigned(out)
+
+
+def clean_info(path, write=True):
+    """Strip one .info.json of its signed links, in place (write=False: only measure).
+    -> (changed, bytes before, bytes after); None if it's missing or unreadable."""
+    try:
+        before = os.path.getsize(path)
+        with open(path, encoding="utf-8") as fh:
+            info = json.load(fh)
+    except (OSError, ValueError):
+        return None
+    if not isinstance(info, dict):
+        return None
+    clean = cleaned_info(info)
+    if clean == info:
+        return False, before, before
+    if not write:
+        return True, before, len(json.dumps(clean, ensure_ascii=False).encode("utf-8"))
+    save_json(path, clean, indent=None)
+    return True, before, os.path.getsize(path)
+
+
+def _strip_links(path):
+    """clean_info right after yt-dlp wrote the file. A file another program holds open stays as it
+    is for now (`mixarchive clean-info` does it later): never a reason to fail or hide a download's
+    own outcome, such as the bot check."""
+    try:
+        clean_info(path)
+    except OSError:
+        pass
+
+
 def fetch_info(video_id, dest_dir, comments=True):
     """Write <dest_dir>/<id>.info.json (with top comments) and return its path."""
     os.makedirs(dest_dir, exist_ok=True)
@@ -379,7 +439,9 @@ def fetch_info(video_id, dest_dir, comments=True):
         args += ["--write-comments", "--extractor-args",
                  "youtube:max_comments=150,all,0;comment_sort=top"]
     _run(args + ["--", video_id], check=True)
-    return os.path.join(dest_dir, f"{video_id}.info.json")
+    path = os.path.join(dest_dir, f"{video_id}.info.json")
+    _strip_links(path)
+    return path
 
 
 def download_audio(video_id, dest_noext, attempts=4):
@@ -443,7 +505,11 @@ def download_batch(video_ids, dest_dir, info_dir, log, fmt=AUDIO_FORMAT, client=
             "-a", todo]
     if client:
         args += ["--extractor-args", f"youtube:player_client={client}"]
-    return _run(args, log=log, total=len(video_ids)).returncode
+    try:
+        return _run(args, log=log, total=len(video_ids)).returncode
+    finally:                                # also when the bot check stops the batch
+        for vid in video_ids:
+            _strip_links(os.path.join(info_dir, f"{vid}.info.json"))
 
 
 def test_sign_in(s=None):

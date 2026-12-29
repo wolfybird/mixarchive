@@ -8,6 +8,7 @@ from the address it opens with (another web page can't drive it).
 import glob
 import json
 import os
+import re
 import secrets
 import signal
 import subprocess
@@ -171,8 +172,14 @@ def journals():
     return out
 
 
+def _version(path):
+    """(7, 10, 1) for a folder named "rekordbox 7.10.1": so 7.10 sorts after 7.9, as text wouldn't."""
+    m = re.search(r"rekordbox (\d+(?:\.\d+)*)", path)
+    return tuple(int(x) for x in m.group(1).split(".")) if m else ()
+
+
 def open_rekordbox():
-    exes = sorted(glob.glob(REKORDBOX_EXE))
+    exes = sorted(glob.glob(REKORDBOX_EXE), key=_version)
     if not exes:
         raise RuntimeError(f"rekordbox not found at {REKORDBOX_EXE}")
     subprocess.Popen(([] if os.name == "nt" else ["open"]) + [exes[-1]], close_fds=True)
@@ -206,7 +213,8 @@ def make_server(port=8765):
                 return False
             in_address = url.path in PAGES or url.path.startswith("/skins/")     # pages and skin images
             given = (parse_qs(url.query).get("t") or [""])[0] if in_address else self.headers.get("X-Token", "")
-            return secrets.compare_digest(given, token)
+            # as bytes: compare_digest refuses a str with other than ASCII in it, which a forged one may have
+            return secrets.compare_digest(given.encode("utf-8", "replace"), token.encode())
 
         def do_GET(self):
             url = urlparse(self.path)
@@ -224,7 +232,10 @@ def make_server(port=8765):
                     rb.refresh()
                 return self._send(200, rb.state())
             if url.path == "/api/job":
-                return self._send(200, job.state(int((q.get("from") or ["0"])[0])))
+                since = (q.get("from") or ["0"])[0]
+                if not since.isascii() or not since.isdigit():
+                    return self._send(400, {"error": "from= takes a line number"})
+                return self._send(200, job.state(int(since)))
             if url.path == "/api/monitor":           # the last check (`mixarchive monitor` makes a new one)
                 try:
                     with open(MONITOR_REPORT, encoding="utf-8") as fh:
