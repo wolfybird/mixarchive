@@ -34,6 +34,11 @@ COOKIES_FAILED = re.compile(r"cookies? database|cookies file|cookies\.sqlite|fai
                             r"decrypt with DPAPI|containers\.json|firefox container|keyring|local state", re.I)
 # ...one way it can: Firefox has the profile open, and Windows won't let yt-dlp copy its cookies.sqlite
 LOCKED = re.compile(r"permission denied|used by another process", re.I)
+# yt-dlp's own words when YouTube changed in a way this yt-dlp can't follow: a newer one usually
+# can (its maintainers keep up within days), so mixarchive says how to update, once per run
+OUTDATED = re.compile(r"yt-dlp -U|on the latest version|signature extraction failed|nsig extraction failed"
+                      r"|unable to extract (?:player|yt ?initial|initial data)", re.I)
+_said_outdated = False
 BROWSERS = ("firefox", "brave", "chrome", "chromium", "edge", "opera", "safari", "vivaldi", "whale")
 TEST_VIDEO = "jNQXAC9IVRw"        # "Me at the zoo": public since 2005, for `youtube --test`
 # yt-dlp's `-t sleep`: from `slow_from` videos in a batch on (settings.json), a long run stays
@@ -249,6 +254,16 @@ def ffmpeg_location(s):
     return ["--ffmpeg-location", d]
 
 
+def _maybe_outdated(line):
+    """Say once per run, when yt-dlp's words suggest it, that a newer yt-dlp may fix it."""
+    global _said_outdated
+    if _said_outdated or not OUTDATED.search(line):
+        return
+    _said_outdated = True
+    print("\n!! yt-dlp may be out of date: YouTube changes often, and a newer yt-dlp usually fixes errors like "
+          "this one.\n   Update it: mixarchive upgrade --ytdlp (in the app: About > Check for updates)", flush=True)
+
+
 def _run(args, check=False, log=None, total=None, s=None):
     """yt-dlp with args, signed in as s says (default: settings.json). log: a file path to stream
     yt-dlp's output to (long batch runs); with total, an "  i/total singles" line goes to stdout
@@ -272,6 +287,7 @@ def _run(args, check=False, log=None, total=None, s=None):
                 started = 0
                 for line in p.stdout:
                     fh.write(line)
+                    _maybe_outdated(line)
                     stop = _refusal(line, signed_in)
                     if stop:                  # the rest of the batch would get the same answer
                         p.kill()
@@ -295,6 +311,7 @@ def _run(args, check=False, log=None, total=None, s=None):
         try:
             for line in p.stderr:     # its errors as they come: videos() asks for many in one call
                 err.append(line)
+                _maybe_outdated(line)
                 stop = _refusal(line, signed_in)
                 if stop:
                     p.kill()
