@@ -2,6 +2,8 @@
 # extras, nothing from the checkout), then checks it runs: on Windows, macOS and Linux, on
 # the oldest and newest Python it supports. On Python 3.10, pip must refuse it and a clone
 # run must say to upgrade.
+# Each action is pinned to an exact commit (the comment says which version); Dependabot
+# (.github/dependabot.yml) proposes the updates.
 name: build
 
 on:
@@ -21,13 +23,15 @@ jobs:
         python: ["3.11", "3.14"]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false    # the job's token isn't left on disk for later steps
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: ${{ matrix.python }}
       - name: Build the sdist and wheel
         run: |
-          python -m pip install --upgrade build
+          python -m pip install --upgrade build -c packaging/requirements-build.txt
           python -m build
       - name: Install the wheel into a new environment, no extras (all it needs comes with it)
         shell: bash
@@ -82,13 +86,15 @@ jobs:
   old-python:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false    # the job's token isn't left on disk for later steps
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.10"
       - name: pip refuses it on 3.10, and running a clone says to upgrade
         run: |
-          python -m pip install --upgrade build
+          python -m pip install --upgrade build -c packaging/requirements-build.txt
           python -m build --wheel
           if python -m pip install dist/*.whl > pip.log 2>&1; then cat pip.log; exit 1; fi
           # old pips name whichever Requires-Python they hit first (this one's, or pyrekordbox's)

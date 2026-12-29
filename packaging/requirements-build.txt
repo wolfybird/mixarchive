@@ -1,0 +1,8 @@
+# The tools that build the releases, pinned so that a build can be repeated. The workflows use
+# this file as constraints (pip install ... -c packaging/requirements-build.txt): it fixes the
+# versions of what they install, and installs nothing itself. Dependabot (.github/dependabot.yml)
+# proposes the updates. The app's own dependencies aren't pinned here: each build takes the
+# newest yt-dlp, as a fresh pip install would.
+build==1.6.1
+pyinstaller==6.22.3
+pyinstaller-hooks-contrib==2026.11

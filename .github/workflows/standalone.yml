@@ -3,6 +3,8 @@
 # build checks itself first (packaging/smoke_test.py). On a pull request, or run by hand, the
 # files are kept as this run's artifacts, to try; on a published release they're attached to
 # the release, beside the PyPI upload that publish.yml makes.
+# Each action is pinned to an exact commit (the comment says which version); Dependabot
+# (.github/dependabot.yml) proposes the updates.
 name: standalone
 
 on:
@@ -27,14 +29,16 @@ jobs:
         os: [windows-latest, macos-15, macos-15-intel]   # macos-15: Apple silicon
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false    # the job's token isn't left on disk for later steps
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.14"
       - name: Install mixarchive and PyInstaller
         run: |
           python -m pip install --upgrade pip
-          python -m pip install . pyinstaller
+          python -m pip install . pyinstaller -c packaging/requirements-build.txt
       - name: Get ffmpeg, ffprobe and deno, and write the licence notices
         run: |
           python packaging/fetch_tools.py
@@ -51,7 +55,7 @@ jobs:
         id: pack
         shell: bash
         run: echo "file=$(python packaging/package.py | tail -n 1)" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: standalone-${{ matrix.os }}
           path: ${{ steps.pack.outputs.file }}
@@ -59,17 +63,32 @@ jobs:
           if-no-files-found: error
 
   release:
-    if: github.event_name == 'release'
+    # Runs even when a build failed: publish.yml puts the version on PyPI either way, so the
+    # release gets every download that did build, and this job then fails to say one is
+    # missing. Re-running the failed jobs builds and attaches the rest.
+    if: ${{ !cancelled() && github.event_name == 'release' }}
     needs: build
     runs-on: ubuntu-latest
     permissions:
       contents: write               # to attach the files to the release
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
           path: files
           merge-multiple: true
       - name: Attach them to the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$GITHUB_REF_NAME" files/* --clobber --repo "$GITHUB_REPOSITORY"
+          BUILDS: ${{ needs.build.result }}
+        shell: bash
+        run: |
+          shopt -s nullglob
+          files=(files/*)
+          if [ ${#files[@]} -gt 0 ]; then
+            gh release upload "$GITHUB_REF_NAME" "${files[@]}" --clobber --repo "$GITHUB_REPOSITORY"
+          fi
+          echo "attached ${#files[@]}: ${files[*]}"
+          if [ "$BUILDS" != success ]; then
+            echo "::error::A build failed, so the release has only ${#files[@]} of its downloads. Re-run the failed jobs to attach the rest."
+            exit 1
+          fi
