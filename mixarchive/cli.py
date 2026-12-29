@@ -28,6 +28,8 @@ import argparse
 import csv
 import filecmp
 import glob
+import hashlib
+import json
 import os
 import re
 import shutil
@@ -559,11 +561,66 @@ def cmd_art(a):
     print(f"  art ready{'; review sheets in ' + c.p('review') if review else ''}")
 
 
+def _split_files(c, mix, tracks, fmt):
+    """The files split_mix makes for one mix in one format: (its tracks, its full mix or None)."""
+    base, ext = os.path.join(c.out_root, FORMATS[fmt][0]), FORMATS[fmt][1]
+    folder = mix_folder(mix["album"])
+    main = os.path.join(base, "_full mixes", folder + ext) if c.config["mains"] else None
+    return [os.path.join(base, folder, track_name(t, ext)) for t in tracks], main
+
+
+def _split_inputs(c, mix, tracks, orig):
+    vid = mix["video_id"]
+    return [orig, c.tracklist_path(vid), c.p("art", f"{vid}_main.jpg")] + \
+        [c.p("art", f"{vid}_{t['n']:02d}.jpg") for t in tracks]
+
+
+def _split_key(c, mix, tracks, orig, fmt):
+    """What one mix's files in one format are made from. When it changes (an edited tracklist,
+    another original, new covers, other tags or loudness settings) the mix is split again."""
+    def stamp(p):
+        return [os.path.getsize(p), int(os.path.getmtime(p))] if os.path.exists(p) else None
+    data = {"mix": mix, "tracks": tracks, "fmt": fmt, "mains": c.config["mains"],
+            "norm": c.config.get("normalize"), "original": [os.path.basename(orig), os.path.getsize(orig)],
+            "art": [stamp(p) for p in _split_inputs(c, mix, tracks, orig)[2:]]}
+    return hashlib.sha1(json.dumps(data, sort_keys=True, default=str).encode()).hexdigest()
+
+
+def _split_before(c, mix, tracks, orig, files):
+    """Split by a mixarchive that kept no record: every file newer than what it's made from."""
+    newest = max((os.path.getmtime(p) for p in _split_inputs(c, mix, tracks, orig) if os.path.exists(p)), default=0)
+    return min(os.path.getmtime(p) for p in files) >= newest
+
+
+def _manifest_ids(c, fmt):
+    path = os.path.join(c.out_root, FORMATS[fmt][0], "tracklist.csv")
+    if not os.path.exists(path):
+        return set()
+    with open(path, encoding="utf-8-sig") as fh:
+        return {r.get("video_id") for r in csv.DictReader(fh)}
+
+
+def _drop_stale(track_files, ext):
+    """After a mix is split again: its folder's other files of this format are from an older tracklist."""
+    if not track_files:
+        return
+    keep = {os.path.normcase(f) for f in track_files}
+    for p in glob.glob(os.path.join(glob.escape(os.path.dirname(track_files[0])), "*" + ext)):
+        if os.path.normcase(p) not in keep:
+            os.remove(p)
+
+
 def cmd_split(a):
+    """Cut + tag every mix whose files are missing or out of date. _mixarchive/splits.json keeps
+    what each mix's files were made from, so a mix is split again only when that changes (or
+    with --force); its old files are replaced only once it has split, so a stopped run never
+    leaves a mix without them."""
     c = open_collection(a.collection)
     fmts = a.formats.split(",") if a.formats else c.config["formats"]
-    rows = {f: [] for f in fmts}
     jobs = []
+    made = load_json(c.p("splits.json"), {})        # {format: {video id: _split_key}}
+    listed = {fmt: _manifest_ids(c, fmt) for fmt in fmts}
+    current = 0
     for s in _selected(c, a):
         vid, orig = s.get("video_id"), c.original(s)
         label = s.get("title") or s["key"]
@@ -576,25 +633,43 @@ def cmd_split(a):
         hdr, timed, untimed = tracklist.read(c.tracklist_path(vid))
         mix = _mix_meta(c, s, hdr)
         tracks = plan(mix, timed) if timed and not untimed else []
-        print(f"== {mix['album']}" + ("" if tracks else "   (no timed tracklist: full mix only)"))
+        todo = []
         for fmt in fmts:
-            folder = os.path.join(c.out_root, FORMATS[fmt][0], mix_folder(mix["album"]))
-            if tracks and not a.dry_run and os.path.isdir(folder):
-                for old in glob.glob(os.path.join(glob.escape(folder), "*" + FORMATS[fmt][1])):
-                    os.remove(old)       # tracklist may have changed: no stale names
-            jobs.append((fmt, mix, tracks, orig))
+            track_files, main = _split_files(c, mix, tracks, fmt)
+            files = track_files + ([main] if main else [])
+            if not files:
+                continue                    # no timed tracklist and no full mixes: nothing to make
+            key, kept = _split_key(c, mix, tracks, orig, fmt), made.setdefault(fmt, {})
+            # (a mix with tracks has rows in tracklist.csv, which rbsync reads; a full mix alone has none)
+            if not a.force and (vid in listed[fmt] or not track_files) and all(os.path.exists(f) for f in files):
+                if kept.get(vid) == key:
+                    continue
+                if vid not in kept and _split_before(c, mix, tracks, orig, files):
+                    kept[vid] = key         # split before splits.json: up to date, keep it
+                    continue
+            todo.append((fmt, mix, tracks, orig, key, track_files))
+        if not todo:
+            current += 1
+            continue
+        print(f"== {mix['album']}" + ("" if tracks else "   (no timed tracklist: full mix only)"))
+        jobs += todo
+    print(f"  {len({j[1]['video_id'] for j in jobs})} mix(es) to split, {current} up to date")
     with ThreadPoolExecutor(max_workers=a.jobs) as pool:   # each job runs ffmpeg processes
-        futures = [(fmt, pool.submit(split_mix, mix, tracks, orig, c.out_root, fmt,
-                                     art_dir=c.p("art"), mains=c.config["mains"],
-                                     dry_run=a.dry_run, norm=c.config.get("normalize")))
-                   for fmt, mix, tracks, orig in jobs]
-        for i, (fmt, fut) in enumerate(futures, 1):
-            rows[fmt] += fut.result()
+        futures = [(fmt, mix, key, track_files,
+                    pool.submit(split_mix, mix, tracks, orig, c.out_root, fmt, art_dir=c.p("art"),
+                                mains=c.config["mains"], dry_run=a.dry_run, norm=c.config.get("normalize")))
+                   for fmt, mix, tracks, orig, key, track_files in jobs]
+        for i, (fmt, mix, key, track_files, fut) in enumerate(futures, 1):
+            done = fut.result()
+            if not a.dry_run:               # each mix as it finishes, so a stopped run loses only the rest
+                if done:
+                    write_manifest(c.out_root, fmt, done)
+                _drop_stale(track_files, FORMATS[fmt][1])
+                made[fmt][mix["video_id"]] = key
+                save_json(c.p("splits.json"), made)
             print(f"  {i}/{len(futures)} mixes split")
     if not a.dry_run:
-        for fmt, r in rows.items():
-            if r:
-                write_manifest(c.out_root, fmt, r)
+        save_json(c.p("splits.json"), made)     # with the mixes kept as they were
         for fmt in fmts:
             _split_singles(c, a, fmt)
 
