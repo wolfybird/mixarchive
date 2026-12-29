@@ -101,6 +101,15 @@ class CleanInfoFile(unittest.TestCase):
                 yt.download_batch(["abcdefghijk"], self.dir.name, self.dir.name, log=None)
         self.assertNotIn(IP, self.read())
 
+    def test_a_file_held_open_never_hides_the_batchs_outcome(self):
+        with mock.patch.object(yt, "_run", side_effect=yt.Blocked("bot check")), \
+                mock.patch.object(yt, "settings", return_value={"ffmpeg": "ffmpeg", "slow_from": 0}), \
+                mock.patch.object(yt, "ffmpeg_location", return_value=[]), \
+                mock.patch.object(yt, "save_json", side_effect=PermissionError("in use")):
+            with self.assertRaises(yt.Blocked):             # not the PermissionError
+                yt.download_batch(["abcdefghijk"], self.dir.name, self.dir.name, log=None)
+        self.assertIn(IP, self.read())                      # left for `clean-info`
+
 
 if __name__ == "__main__":
     unittest.main()
