@@ -3,6 +3,10 @@
 # workflow in this repository, so no PyPI password or token is stored anywhere. One-time
 # setup on pypi.org: Account settings > Publishing > add a (pending) publisher with owner
 # wolfybird, repository mixarchive, workflow publish.yml, environment pypi.
+# The pypi environment (Settings > Environments) accepts only tags matching v*, and its upload
+# waits for the owner to approve it: open the run, then Review deployments > Approve and deploy.
+# Each action is pinned to an exact commit (the comment says which version); Dependabot
+# (.github/dependabot.yml) proposes the updates.
 name: publish
 
 on:
@@ -16,8 +20,10 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false    # the job's token isn't left on disk for later steps
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.14"
       - name: The tag matches the package version
@@ -31,9 +37,9 @@ jobs:
           EOF
       - name: Build the sdist and wheel
         run: |
-          python -m pip install --upgrade build
+          python -m pip install --upgrade build -c packaging/requirements-build.txt
           python -m build
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: dist
           path: dist/
@@ -45,8 +51,8 @@ jobs:
     permissions:
       id-token: write      # trusted publishing
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
           name: dist
           path: dist/
-      - uses: pypa/gh-action-pypi-publish@release/v1
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086  # v1.14.3
