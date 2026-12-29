@@ -12,14 +12,18 @@ import site
 import subprocess
 import sys
 import sysconfig
+import tempfile
 import time
 import urllib.request
 
 from . import __version__
-from .util import APP_DIR, EXE, FROZEN, NO_WINDOW, RELEASES, console_python, install_kind, load_json, save_json, \
+from .util import APP_DIR, EXE, FROZEN, NO_WINDOW, RELEASES, console_python, install_kind, load_json, \
     settings, ytdlp_cmd
 
 CACHE = os.path.join(APP_DIR, "cache", "updates.json")
+# Windows won't let pip replace a mixarchive that's running (its launcher .exe, its loaded
+# libraries), so there it says what to run once mixarchive is closed, instead of trying
+SELF_UPDATE = os.name != "nt"
 DAY = 24 * 3600
 PYPI = "https://pypi.org/pypi/{}/json"
 
@@ -106,8 +110,12 @@ def ytdlp_update_cmd(s=None):
 
 
 def mixarchive_update_cmd():
-    """The command that updates mixarchive itself, or None: the app (a new download) and a
-    clone (its own copy of the code: git pull, or your edits)."""
+    """The command that updates mixarchive itself from here, or None: the app (a new download),
+    a clone (its own copy of the code: git pull, or your edits), and Windows (see SELF_UPDATE)."""
+    return _mixarchive_cmd() if SELF_UPDATE else None
+
+
+def _mixarchive_cmd():
     kind = install_kind()
     if kind == "pipx":
         pipx = shutil.which("pipx")
@@ -126,7 +134,7 @@ def check(force=False, s=None, network=True):
     else the last answer counts."""
     s = s or settings()
     enabled = s.get("check_updates", True) is not False
-    known = load_json(CACHE, {}) or {}
+    known = _read_cache()
     if force or (network and enabled and time.time() - (known.get("checked") or 0) > DAY):
         fresh = {"checked": time.time(), "error": None}
         for name, key in (("mixarchive", "mixarchive"), ("yt-dlp", "ytdlp")):
@@ -134,10 +142,7 @@ def check(force=False, s=None, network=True):
                 fresh[key] = latest(name)
             except Exception as e:        # offline, PyPI down: say so in the panel, check again tomorrow
                 fresh[key], fresh["error"] = known.get(key), f"PyPI didn't answer ({e})"
-        try:
-            save_json(CACHE, fresh)
-        except OSError:
-            pass
+        _write_cache(fresh)
         known = fresh
     ytdlp = ytdlp_version(s)
     return {"mixarchive": {"current": __version__, "latest": known.get("mixarchive"),
@@ -147,14 +152,48 @@ def check(force=False, s=None, network=True):
             "install": install_kind()}
 
 
+def _read_cache():
+    """The last answer; a cache that's damaged or unreadable counts as none (asked again)."""
+    try:
+        known = load_json(CACHE, {})
+    except (OSError, ValueError):
+        return {}
+    return known if isinstance(known, dict) else {}
+
+
+def _write_cache(data):
+    """Each writer its own temporary file, then a swap: two checks at once (the daily one and
+    Check for updates, or an upgrade job) never mix their bytes; the last one wins."""
+    try:
+        os.makedirs(os.path.dirname(CACHE), exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(CACHE), prefix="updates.", suffix=".tmp")
+    except OSError:
+        return
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(data, fh)
+        for _ in range(20):          # Windows refuses while a reader has the old one open
+            try:
+                return os.replace(tmp, CACHE)
+            except PermissionError:
+                time.sleep(0.1)
+    except OSError:
+        pass
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+
+
 def how_to_update(state):
     """Plain words for what can't be done here, per package: {"mixarchive": str, "ytdlp": str}."""
     kind = state["install"]
     out = {}
     if state["mixarchive"]["newer"] and not mixarchive_update_cmd():
+        cmd = _mixarchive_cmd() if kind in ("pip", "pipx") else None
         out["mixarchive"] = (f"download the new app: {RELEASES}" if kind == "app"
                              else "update the clone: git pull (or your own copy of the code)" if kind == "clone"
-                             else "pipx upgrade mixarchive")
+                             else f"close mixarchive, then run: {subprocess.list2cmdline(cmd)}" if cmd
+                             else "close mixarchive, then run: pipx upgrade mixarchive")
     if state["ytdlp"]["newer"] and not ytdlp_update_cmd():
         out["ytdlp"] = (f"the app has yt-dlp built in: the newest app comes with a newer one ({RELEASES})"
                         if kind == "app" else "update the yt-dlp settings.json names, the way it was installed")

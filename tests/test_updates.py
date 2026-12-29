@@ -75,6 +75,15 @@ class Check(unittest.TestCase):
         self.check(network=False)
         self.assertEqual(self.asked, [])
 
+    def test_a_damaged_cache_counts_as_none(self):
+        os.makedirs(os.path.dirname(updates.CACHE))
+        with open(updates.CACHE, "w") as fh:
+            fh.write('{"checked": 1, "mixarch')                       # two writers' bytes, say
+        st = self.check()
+        self.assertEqual(st["mixarchive"]["latest"], "0.3.9")       # asked again, and rewritten
+        self.assertEqual(updates._read_cache()["mixarchive"], "0.3.9")
+        self.assertEqual([f for f in os.listdir(os.path.dirname(updates.CACHE)) if f.endswith(".tmp")], [])
+
     def test_offline_it_says_so_and_keeps_what_it_knew(self):
         self.check()
         self.answers["yt-dlp"] = OSError("no network")
@@ -103,6 +112,7 @@ class UpdateCommands(unittest.TestCase):
             self.assertEqual(updates.ytdlp_update_cmd({"ytdlp": exe})[0], py)
 
     def test_mixarchive_updates_itself_only_on_pip_and_pipx(self):
+        self.enterContext(mock.patch.object(updates, "SELF_UPDATE", True))
         for kind, which, expect in (("app", None, None), ("clone", None, None), ("pipx", None, None),
                                     ("pipx", "/bin/pipx", ["/bin/pipx", "upgrade", "mixarchive"])):
             with mock.patch.object(updates, "install_kind", return_value=kind), \
@@ -110,6 +120,14 @@ class UpdateCommands(unittest.TestCase):
                 self.assertEqual(updates.mixarchive_update_cmd(), expect, kind)
         with mock.patch.object(updates, "install_kind", return_value="pip"):
             self.assertEqual(updates.mixarchive_update_cmd()[-1], "mixarchive")
+
+    def test_on_windows_it_says_what_to_run_once_mixarchive_is_closed(self):
+        state = {"install": "pip", "mixarchive": {"newer": True}, "ytdlp": {"newer": False}}
+        with mock.patch.object(updates, "SELF_UPDATE", False), mock.patch.object(updates, "install_kind", return_value="pip"):
+            self.assertIsNone(updates.mixarchive_update_cmd())        # the running launcher can't be replaced
+            how = updates.how_to_update(state)
+        self.assertTrue(how["mixarchive"].startswith("close mixarchive, then run: "))
+        self.assertIn("pip install --upgrade", how["mixarchive"])
 
     def test_the_rest_get_plain_words(self):
         state = {"install": "app", "mixarchive": {"newer": True}, "ytdlp": {"newer": True}}
