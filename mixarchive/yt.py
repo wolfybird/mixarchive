@@ -420,6 +420,16 @@ def clean_info(path, write=True):
     return True, before, os.path.getsize(path)
 
 
+def _strip_links(path):
+    """clean_info right after yt-dlp wrote the file. A file another program holds open stays as it
+    is for now (`mixarchive clean-info` does it later): never a reason to fail or hide a download's
+    own outcome, such as the bot check."""
+    try:
+        clean_info(path)
+    except OSError:
+        pass
+
+
 def fetch_info(video_id, dest_dir, comments=True):
     """Write <dest_dir>/<id>.info.json (with top comments) and return its path."""
     os.makedirs(dest_dir, exist_ok=True)
@@ -430,7 +440,7 @@ def fetch_info(video_id, dest_dir, comments=True):
                  "youtube:max_comments=150,all,0;comment_sort=top"]
     _run(args + ["--", video_id], check=True)
     path = os.path.join(dest_dir, f"{video_id}.info.json")
-    clean_info(path)
+    _strip_links(path)
     return path
 
 
@@ -499,7 +509,7 @@ def download_batch(video_ids, dest_dir, info_dir, log, fmt=AUDIO_FORMAT, client=
         return _run(args, log=log, total=len(video_ids)).returncode
     finally:                                # also when the bot check stops the batch
         for vid in video_ids:
-            clean_info(os.path.join(info_dir, f"{vid}.info.json"))
+            _strip_links(os.path.join(info_dir, f"{vid}.info.json"))
 
 
 def test_sign_in(s=None):
