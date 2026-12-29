@@ -251,11 +251,11 @@ def load_json(path, default=None):
         return json.load(fh)
 
 
-def save_json(path, data):
+def save_json(path, data, indent=1):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as fh:
-        json.dump(data, fh, indent=1, ensure_ascii=False)
+        json.dump(data, fh, indent=indent, ensure_ascii=False)
     for attempt in range(40):    # Windows refuses while another reader (the GUI's refresh) has it open
         try:
             return os.replace(tmp, path)

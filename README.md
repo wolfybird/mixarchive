@@ -249,7 +249,7 @@ D:\DJ\Library\_rekordbox backups\ <- copies of rekordbox's database before each 
 ```
 
 `library.json` maps collection names to their folders; `move NAME NEWROOT` relocates one
-(copy, size check, re-register; `--delete-old`). Keep the library off the USB stick and out
+(copy, size check, re-register; `--delete-old` compares every file with its copy first). Keep the library off the USB stick and out
 of any backup copy of the stick: rekordbox's USB export re-files tracks as
 `Contents\<Artist>\<Album>\`, and the next copy of the stick would bring them back as
 second copies.
@@ -264,7 +264,7 @@ Every collection is one folder:
   _mixarchive\                    state (small, safe to sync)
     collection.json               settings (below)
     sources.json                  which YouTube upload each mix maps to (+ alternates)
-    info\<id>.info.json           yt-dlp metadata incl. top comments
+    info\<id>.info.json           yt-dlp metadata incl. top comments (stream links removed; see Privacy)
     tracklists\<id>.txt           EDITABLE tracklist per mix - the source of truth for splits
     tracks.csv                    EDITABLE singles list (label channels)
     fetch_failures.json           downloads that failed in a row (they go last; see fetch_limit)
@@ -442,7 +442,8 @@ to the HLS copy of AAC 128k (format 234: same audio as 140, 16 kHz low-pass).
 | `gui [--port N] [--page NAME]` | the browser GUI (design: hybrid, radio, panel, music or classic) |
 | `app [--port N] [--page NAME]` | the same GUI in a window of its own (pywebview) |
 | `list` | known collections |
-| `move NAME NEWROOT [--delete-old]` | relocate a collection (copy, check sizes, re-register) |
+| `move NAME NEWROOT [--delete-old]` | relocate a collection (copy, check sizes, re-register; `--delete-old` compares every file byte for byte before removing the old copy) |
+| `clean-info [NAME...] [--apply]` | remove the stream links (signed for your IP address) from info files written before 0.3.6 (see Privacy); without `--apply` it only reports |
 | `rbsync [NAME...] [--dry-run]` | put tracks + playlists straight into rekordbox's database (rekordbox closed); default: all collections |
 | `rbxml [NAME...] [--out PATH]` | the same playlists as a rekordbox XML file, for a manual import instead |
 | `merge SOURCE --into TARGET [--apply] [--keep-source]` | merge one rekordbox playlist into another (below; rekordbox closed) |
@@ -626,6 +627,24 @@ aliases in `aliases.json` (e.g. `{"xsm": ["xtra spicy mike"]}`). `modules.csv` s
 emulation, 50% stereo, 48 kHz; needs `openmpt123`) and **verifies each render's length
 against the mix's track** (+-12% / 20 s), trying alternates and marking `mismatch` instead
 of exporting a same-named different song.
+
+## Privacy
+
+mixarchive has no account, analytics or telemetry. Everything it keeps stays on your computer,
+and it connects only to:
+
+- **YouTube** (through yt-dlp), for the videos, their details and thumbnails; signed in with the
+  spare account only if you set one up (`youtube`, above).
+- **The Internet Archive**, when you browse or install a skin.
+- **Modland**, only for collections with MOD renders turned on.
+- **Google Fonts**, for the typefaces of the classic page.
+
+yt-dlp's info files (`_mixarchive\info\<id>.info.json`) list every stream link YouTube offered
+for a video, and each link is signed for the IP address that downloaded it. The automatic
+captions' links were most of each file. Since 0.3.6, mixarchive removes all those links as soon
+as yt-dlp writes a file. Nothing it reads is lost: titles, descriptions, chapters, comments and
+format details stay. For files from older versions, `mixarchive clean-info` reports how much it
+would remove, and `mixarchive clean-info --apply` removes it.
 
 ## Thanks
 
