@@ -268,6 +268,7 @@ Every collection is one folder:
     tracklists\<id>.txt           EDITABLE tracklist per mix - the source of truth for splits
     tracks.csv                    EDITABLE singles list (label channels)
     fetch_failures.json           downloads that failed in a row (they go last; see fetch_limit)
+    splits.json                   what each mix's files were made from: split redoes a mix only when that changes
     art\                          square 600x600 covers (<id>_main.jpg, <id>_<NN>.jpg)
     modules.csv, modules\, renders\   (opt-in MOD renders)
   split\
@@ -429,7 +430,7 @@ to the HLS copy of AAC 128k (format 234: same audio as 140, 16 kHz low-pass).
 | `tracklists NAME [--years CSV] [--force]` | write the editable tracklists |
 | `fetch NAME` | download originals; move old local files to `_old 128k` |
 | `art NAME` | square covers (thumbnail letterboxed; `frames` mode crops each track's on-screen info box) |
-| `split NAME [--only X] [--formats mp3,flac] [--jobs N]` | cut + normalize + tag |
+| `split NAME [--only X] [--formats mp3,flac] [--jobs N] [--force]` | cut + normalize + tag the mixes whose files are missing or out of date (an edited tracklist, a new original or cover, other tags or loudness settings); `--force` redoes every mix |
 | `modmatch NAME` / `modrender NAME` | opt-in tracker music: Modland match, libopenmpt render |
 | `status NAME` | per-mix progress |
 | `verify NAME [--sample N]` | every split decodes, has the right length, tags + cover; re-measures a sample's loudness |

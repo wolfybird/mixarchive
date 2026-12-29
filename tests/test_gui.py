@@ -49,7 +49,8 @@ class Server(unittest.TestCase):
 
     def test_no_token_or_a_wrong_one_is_refused(self):
         self.assertEqual(self.get("/api/job"), 403)
-        self.assertEqual(self.get("/api/job", "x" + self.token[1:]), 403)
+        wrong = ("y" if self.token[0] == "x" else "x") + self.token[1:]     # never the token itself
+        self.assertEqual(self.get("/api/job", wrong), 403)
 
     def test_a_token_with_other_than_ascii_is_refused_not_dropped(self):
         self.assertEqual(self.get("/api/job", "\u00e9" + self.token[1:]), 403)
