@@ -41,7 +41,8 @@ class Split(unittest.TestCase):
     every update, and a mix's old files go only once it has split again."""
 
     MIXES = {"aaaaaaaaaaa": ("Mix One", ["00:00 A - One", "05:00 B - Two"]),
-             "bbbbbbbbbbb": ("Mix Two", ["00:00 C - Three", "04:00 D - Four"])}
+             "bbbbbbbbbbb": ("Mix Two", ["00:00 C - Three", "04:00 D - Four"]),
+             "ccccccccccc": ("Live Set", ["# no times: the full mix only"])}
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -83,6 +84,12 @@ class Split(unittest.TestCase):
         self.assertEqual(self.split(), sorted(self.MIXES))
         self.assertEqual(self.split(), [])
 
+    def test_a_full_mix_without_tracks_is_not_redone(self):
+        self.split()
+        self.assertTrue(os.path.exists(os.path.join(self.root, "split", "MP3 320", "_full mixes", "Live Set.mp3")))
+        os.remove(os.path.join(self.root, "_mixarchive", "splits.json"))      # also as an older mixarchive left it
+        self.assertEqual(self.split(), [])
+
     def test_an_edited_tracklist_splits_that_mix_only_and_drops_its_old_names(self):
         self.split()
         self.write_tracklist("aaaaaaaaaaa", "Mix One", ["00:00 A - One", "05:00 B - Deux"])
@@ -116,13 +123,14 @@ class Split(unittest.TestCase):
 
     def test_a_failed_split_keeps_that_mixs_old_files(self):
         self.split()
-        for vid, (album, lines) in self.MIXES.items():
+        for vid in ("aaaaaaaaaaa", "bbbbbbbbbbb"):
+            album, lines = self.MIXES[vid]
             self.write_tracklist(vid, album, lines + ["09:00 E - Five"])
         with self.assertRaises(RuntimeError):
             self.split(fail=("aaaaaaaaaaa",))
         self.assertTrue(os.path.exists(self.track("Mix One", "01 - A - One.mp3")))     # not deleted up front
         self.assertTrue(os.path.exists(self.track("Mix One", "02 - B - Two.mp3")))
-        self.assertEqual(self.split(), sorted(self.MIXES))           # both still to do: nothing recorded
+        self.assertEqual(self.split(), ["aaaaaaaaaaa", "bbbbbbbbbbb"])   # both still to do: nothing recorded
 
     def test_a_stopped_run_keeps_the_mixes_that_finished_with_their_rows(self):
         self.split()

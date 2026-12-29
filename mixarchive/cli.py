@@ -640,7 +640,8 @@ def cmd_split(a):
             if not files:
                 continue                    # no timed tracklist and no full mixes: nothing to make
             key, kept = _split_key(c, mix, tracks, orig, fmt), made.setdefault(fmt, {})
-            if not a.force and vid in listed[fmt] and all(os.path.exists(f) for f in files):
+            # (a mix with tracks has rows in tracklist.csv, which rbsync reads; a full mix alone has none)
+            if not a.force and (vid in listed[fmt] or not track_files) and all(os.path.exists(f) for f in files):
                 if kept.get(vid) == key:
                     continue
                 if vid not in kept and _split_before(c, mix, tracks, orig, files):
