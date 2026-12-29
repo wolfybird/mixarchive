@@ -39,7 +39,8 @@ class Places(unittest.TestCase):
         self.assertEqual(by_id["library"]["path"], self.lib)
         col = by_id["collection:jungle"]
         self.assertEqual(col["originals"], os.path.join(self.col, "originals"))
-        self.assertEqual([(o["format"], o["exists"]) for o in col["outputs"]], [("MP3 320", True), ("FLAC", False)])
+        self.assertEqual([(o["format"], o["exists"], o["rekordbox"]) for o in col["outputs"]],
+                         [("MP3 320", True, True), ("FLAC", False, False)])        # only the MP3s go to rekordbox
         self.assertEqual(by_id["backup:0"]["source"], os.path.dirname(self.lib))
         self.assertFalse(by_id["usb-mirror"]["exists"])              # named in settings, not there
         self.assertNotIn("snapshots", by_id)                         # not set up: not on the map
@@ -59,10 +60,28 @@ class Places(unittest.TestCase):
         found = places.places(sticks=[stick])
         self.assertEqual([p["kind"] for p in found["places"] if p["kind"] == "stick"], ["stick"])
 
-    def test_only_listed_places_can_be_opened(self):
-        self.assertEqual(places.path_of("collection:jungle", sticks=[]), self.col)
-        self.assertIsNone(places.path_of("C:\\Windows", sticks=[]))
-        self.assertIsNone(places.path_of("collection:not-a-collection", sticks=[]))
+    def test_only_listed_places_can_be_opened_and_no_drive_is_scanned_for_it(self):
+        with mock.patch.object(places, "find_sticks", side_effect=AssertionError("no drive scan")), \
+                mock.patch.object(places.shutil, "disk_usage", side_effect=AssertionError("no drive sizes")):
+            self.assertEqual(places.path_of("collection:jungle"), self.col)
+            self.assertIsNone(places.path_of("C:\\Windows"))
+            self.assertIsNone(places.path_of("collection:not-a-collection"))
+            self.assertIsNone(places.path_of("stick:" + os.path.join(self.tmp.name, "no export here")))
+
+    def test_odd_paths_in_settings_never_break_the_map(self):
+        home = os.path.join(self.tmp.name, "home")
+        os.makedirs(os.path.join(home, "Backup"))
+        odd = {"backups": [{"name": "nothing", "to": None}, {"name": "a list", "to": ["A:/x"]}, "not a backup",
+                           {"name": "home", "from": 5, "to": "~/Backup"}],
+               "usb_mirror": 12, "stick_snapshots": ["x"]}
+        with mock.patch.object(places, "settings", return_value=odd), \
+                mock.patch.dict(os.environ, {"HOME": home, "USERPROFILE": home}):
+            found = {p["id"]: p for p in places.places(sticks=[])["places"]}
+        self.assertEqual([k for k in found if k.startswith("backup:")], ["backup:3"])
+        self.assertEqual(found["backup:3"]["path"], os.path.join(home, "Backup"))     # "~" as settings mean it
+        self.assertTrue(found["backup:3"]["exists"])
+        self.assertEqual(found["backup:3"]["source"], "")
+        self.assertNotIn("usb-mirror", found)
 
 
 class Destination(unittest.TestCase):
@@ -73,7 +92,15 @@ class Destination(unittest.TestCase):
                 json.dump({"name": "x", "formats": ["mp3"], "originals_dir": "originals", "source": {"playlists": []}}, fh)
             info = gui.collection_info("x", d)
         self.assertEqual(info["originals"], os.path.join(d, "originals"))
-        self.assertEqual(info["outputs"], [{"format": "MP3 320", "path": os.path.join(d, "split", "MP3 320")}])
+        self.assertEqual(info["outputs"], [{"format": "MP3 320", "path": os.path.join(d, "split", "MP3 320"), "rekordbox": True}])
+
+    def test_the_maps_sizes_come_from_the_last_overview_not_a_recount(self):
+        fake = {"places": [{"id": "collection:x", "kind": "collection", "name": "x", "path": "/x", "exists": True}], "drives": []}
+        with mock.patch.object(gui.places, "places", return_value=fake), \
+                mock.patch.object(gui, "collection_info", side_effect=AssertionError("no recount")), \
+                mock.patch.dict(gui._sizes, {"x": (310, 3_200_000_000)}):
+            p = gui.where_things_live()["places"][0]
+        self.assertEqual((p["tracks"], p["bytes"]), (310, 3_200_000_000))
 
 
 if __name__ == "__main__":

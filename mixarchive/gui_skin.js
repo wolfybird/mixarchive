@@ -147,7 +147,7 @@
       <h3 class="sec">Destination</h3>
       <dl class="spec links">
         <dt>originals</dt><dd class="path">${esc(c.originals || c.root)}</dd>
-        ${(c.outputs || []).map(o => `<dt>${esc(o.format)}</dt><dd class="path">${esc(o.path)}</dd>`).join("")}
+        ${(c.outputs || []).map(o => `<dt>${esc(o.format)}</dt><dd class="path">${esc(o.path)}${o.rekordbox ? "" : " (a copy: rekordbox gets the MP3s)"}</dd>`).join("")}
         <dt>rekordbox</dt><dd class="keep-case">${(c.playlists || []).map(p => esc(p.name)).join(" · ") || "–"}</dd>
       </dl>`);
   }

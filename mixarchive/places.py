@@ -41,16 +41,19 @@ def rb_backups_dir(root=None):
     return os.path.join(os.path.dirname(root), "_rekordbox backups") if root else ""
 
 
-def places(sticks=None):
-    """{"places": [{id, kind, name, path, exists, drive, ...}], "drives": [{drive, label, total, free}]}.
-    sticks: the sticks' roots (default: look for them now)."""
+def place_list(sticks=()):
+    """[{id, kind, name, path, exists, drive, ...}]: every place mixarchive knows, plus the sticks
+    given (their roots). Touches only the places' own folders."""
     s = settings()
     out = []
 
     def add(pid, kind, name, path, **extra):
-        if path:
-            out.append({"id": pid, "kind": kind, "name": name, "path": path, "exists": os.path.exists(path),
-                        "drive": drive_of(path), **extra})
+        # paths from settings.json may be anything: text only, "~" and relative ones as settings() reads them
+        if not isinstance(path, str) or not path.strip():
+            return
+        path = os.path.normpath(os.path.join(APP_DIR, os.path.expanduser(path.strip())))
+        out.append({"id": pid, "kind": kind, "name": name, "path": path, "exists": os.path.exists(path),
+                    "drive": drive_of(path), **extra})
 
     add("data", "mixarchive", "mixarchive's own files", APP_DIR,
         items=[f for f in ("settings.json", "library.json", "cache", "skins", "tools")
@@ -61,7 +64,7 @@ def places(sticks=None):
         try:
             c = Collection(croot)
             outputs = [{"format": FORMATS[f][0], "path": os.path.join(c.out_root, FORMATS[f][0]),
-                        "exists": os.path.isdir(os.path.join(c.out_root, FORMATS[f][0]))}
+                        "exists": os.path.isdir(os.path.join(c.out_root, FORMATS[f][0])), "rekordbox": f == "mp3"}
                        for f in c.config.get("formats") or ["mp3"] if f in FORMATS]
             add("collection:" + name, "collection", name, croot, originals=os.path.normpath(c.originals), outputs=outputs)
         except Exception as e:        # a half-made collection still shows where it is
@@ -70,12 +73,20 @@ def places(sticks=None):
     add("rb-backups", "rb-backups", "Copies of rekordbox's database, made before each write", rb_backups_dir(root))
     for i, b in enumerate(s.get("backups") or []):
         if isinstance(b, dict):
-            add(f"backup:{i}", "backup", b.get("name") or "Backup", b.get("to"), source=b.get("from") or "")
+            src = b.get("from")
+            add(f"backup:{i}", "backup", str(b.get("name") or "Backup"), b.get("to"), source=src if isinstance(src, str) else "")
     add("usb-mirror", "stick-backup", "Backup of the USB stick", s.get("usb_mirror"))
     add("snapshots", "snapshots", "Snapshots of the sticks", s.get("stick_snapshots"))
-    for r in find_sticks() if sticks is None else sticks:
+    for r in sticks:
         add("stick:" + drive_of(r), "stick", "rekordbox export (for the players)", r,
             label=volume_info(r)[0] if os.name == "nt" else "")
+    return out
+
+
+def places(sticks=None):
+    """{"places": place_list(), "drives": [{drive, label, total, free}]}, with the sticks plugged in
+    now (sticks: their roots, to skip looking). Looks at every drive: only for the map itself."""
+    out = place_list(find_sticks() if sticks is None else sticks)
     drives = {}
     for p in out:
         d = p["drive"]
@@ -91,9 +102,10 @@ def places(sticks=None):
     return {"places": out, "drives": list(drives.values())}
 
 
-def path_of(pid, sticks=None):
-    """The folder a place id names (for "open it"), or None: only places the map lists."""
-    for p in places(sticks=sticks)["places"]:
-        if p["id"] == pid:
-            return p["path"]
-    return None
+def path_of(pid):
+    """The folder a place id names (for "open it"), or None: only places the map lists. A stick's
+    id names its drive, which must still hold a rekordbox export; no other drive is touched."""
+    if pid.startswith("stick:"):
+        root = pid[len("stick:"):] + ("\\" if os.name == "nt" else "")
+        return root if os.path.isfile(os.path.join(root, "PIONEER", "rekordbox", "export.pdb")) else None
+    return next((p["path"] for p in place_list() if p["id"] == pid), None)

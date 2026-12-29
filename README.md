@@ -150,7 +150,8 @@ and the copies of rekordbox's database it makes before each write), then one car
 with its free space (nearly full drives are flagged) and every folder on it, each with an Open
 button. About › Where things live shows the same map in every design. In Collections, the
 **Destination** column (in the other designs, a collection's Destination) shows where its
-files go: its originals, a folder of tracks per format, and the rekordbox playlists they fill.
+files go: its originals, a folder of tracks per format, and the rekordbox playlists the MP3
+folder fills (a FLAC folder is a copy: rekordbox gets the MP3s).
 
 Every design runs the CLI's own commands one at a time, with their output alongside;
 anything that writes to rekordbox is disabled while rekordbox is open. While a command runs,

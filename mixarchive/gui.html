@@ -1116,6 +1116,12 @@ kbd { font: 12px var(--mono); background: var(--chip); padding: 1px 5px; border-
   // a collection's destination: its folder, its originals, a folder of tracks per format, and
   // the rekordbox playlists they go into (the Destination column opens a row of these)
   const openDest = new Set();
+  // "MP3 320 → rekordbox (2) + FLAC copy": only the MP3s go to rekordbox (rbsync, rbxml)
+  function destLabel(c) {
+    const outs = c.outputs || [], pl = c.playlists || [], mp3 = outs.find(o => o.rekordbox), copies = outs.filter(o => !o.rekordbox);
+    const main = mp3 ? esc(mp3.format) + (pl.length ? " → rekordbox" + (pl.length > 1 ? ` (${pl.length})` : "") : "") : "not in rekordbox";
+    return main + (copies.length ? " + " + copies.map(o => esc(o.format)).join(" + ") + " copy" : "");
+  }
   function showDest(b) {
     const tr = b.closest("tr"), next = tr.nextElementSibling, open = openDest.has(b.dataset.dest);
     if (next && next.classList.contains("dest-row")) next.remove();
@@ -1127,7 +1133,8 @@ kbd { font: 12px var(--mono); background: var(--chip); padding: 1px 5px; border-
     row.innerHTML = `<td colspan="8"><dl>
       <dt>Folder</dt><dd class="path">${esc(c.root)}</dd>
       <dt>Originals</dt><dd class="path">${esc(c.originals || c.root)}</dd>
-      ${(c.outputs || []).map(o => `<dt>${esc(o.format)}</dt><dd class="path">${esc(o.path)}</dd>`).join("")}
+      ${(c.outputs || []).map(o => `<dt>${esc(o.format)}</dt><dd><span class="path">${esc(o.path)}</span>${o.rekordbox ? ""
+        : ' <span class="muted">(a copy: rekordbox gets the MP3s)</span>'}</dd>`).join("")}
       <dt>rekordbox</dt><dd>${(c.playlists || []).map(p => `${esc(p.name)} <span class="muted">(${num(p.tracks)} tracks)</span>`).join(" · ") || "–"}</dd>
     </dl></td>`;
     tr.after(row);
@@ -1146,7 +1153,7 @@ kbd { font: 12px var(--mono); background: var(--chip); padding: 1px 5px; border-
         <td><b>${esc(c.name)}</b> <span class="kind">${esc(c.kind)}</span>${c.label ? `<div class="muted small">Label: ${esc(c.label)}</div>` : ""}</td>
         <td class="links small" title="${esc(links.join("\n"))}">${links.length > 1 ? links.length + " sources" : esc(links[0] || "–")}</td>
         <td class="dest small"><button type="button" class="linkish" data-dest="${esc(c.name)}" aria-expanded="false"
-          title="${esc([c.root, ...outs.map(o => o.path)].join("\n"))}">${esc(outs.map(o => o.format).join(" + ") || "folder")} → rekordbox${pl.length > 1 ? ` (${pl.length})` : ""}</button></td>
+          title="${esc([c.root, ...outs.map(o => o.path)].join("\n"))}">${destLabel(c)}</button></td>
         <td class="r">${c.mixes ? `${num(c.mixes_fetched)} / ${num(c.mixes)}` : "–"}${c.skipped ? `<div class="muted small">${num(c.skipped)} skipped</div>` : ""}</td>
         <td class="r">${singles}</td>
         <td class="r">${num(tracks)}${pl.length > 1 ? `<div class="muted small">${pl.length} playlists</div>` : ""}</td>

@@ -144,8 +144,8 @@ def collection_info(name, root):
         playlists.append({"name": pl, "tracks": len(files), "bytes": sum(os.path.getsize(f) for f in files)})
     # where its files go: the originals, then a folder of tracks per format (their rekordbox
     # playlists are the "playlists" above)
-    outputs = [{"format": FORMATS[f][0], "path": os.path.join(c.out_root, FORMATS[f][0])}
-               for f in c.config.get("formats") or ["mp3"] if f in FORMATS]
+    outputs = [{"format": FORMATS[f][0], "path": os.path.join(c.out_root, FORMATS[f][0]), "rekordbox": f == "mp3"}
+               for f in c.config.get("formats") or ["mp3"] if f in FORMATS]     # rbsync / rbxml use the MP3s only
     return {"name": name, "root": root, "kind": kind, "label": c.config.get("label", ""),
             "originals": os.path.normpath(c.originals), "outputs": outputs,
             "genre": c.config.get("genre", ""), "links": links,
@@ -156,11 +156,16 @@ def collection_info(name, root):
             "playlists": playlists}
 
 
+_sizes = {}      # collection name -> (tracks, bytes), from the last overview (the pages ask every 15 s)
+
+
 def overview():
     out = []
     for name, root in library().items():
         try:
-            out.append(collection_info(name, root))
+            info = collection_info(name, root)
+            out.append(info)
+            _sizes[name] = (sum(p["tracks"] for p in info["playlists"]), sum(p["bytes"] for p in info["playlists"]))
         except Exception as e:      # a half-made collection shouldn't hide the others
             out.append({"name": name, "root": root, "error": str(e)})
     try:            # the spare YouTube account yt-dlp signs in with, and Firefox's profiles to pick from
@@ -188,15 +193,12 @@ def about(state=None):
 
 
 def where_things_live():
-    """The map in Library files and About: places.places(), with each collection's tracks and size."""
+    """The map in Library files and About: places.places(), with each collection's tracks and size
+    as the last overview counted them (counting again would stat every split file)."""
     found = places.places()
     for p in found["places"]:
-        if p["kind"] == "collection" and p["exists"] and not p.get("error"):
-            try:
-                pl = collection_info(p["name"], p["path"])["playlists"]
-                p["tracks"], p["bytes"] = sum(x["tracks"] for x in pl), sum(x["bytes"] for x in pl)
-            except Exception:
-                pass
+        if p["kind"] == "collection" and p["name"] in _sizes:
+            p["tracks"], p["bytes"] = _sizes[p["name"]]
     return found
 
 
