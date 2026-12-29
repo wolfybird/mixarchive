@@ -1,0 +1,28 @@
+# Dependabot keeps the pinned versions current: the GitHub actions (pinned to exact commits in
+# .github/workflows/) and the build tools in packaging/requirements-build.txt. Once a week it
+# opens at most one pull request for each, and the checks run on it like on any other. It waits
+# a week after a new version comes out before proposing it, so a bad release has time to be
+# caught and withdrawn first.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns:
+          - "*"
+
+  - package-ecosystem: pip
+    directory: /packaging
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      build-tools:
+        patterns:
+          - "*"
