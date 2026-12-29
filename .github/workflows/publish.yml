@@ -3,6 +3,8 @@
 # workflow in this repository, so no PyPI password or token is stored anywhere. One-time
 # setup on pypi.org: Account settings > Publishing > add a (pending) publisher with owner
 # wolfybird, repository mixarchive, workflow publish.yml, environment pypi.
+# The pypi environment (Settings > Environments) accepts only tags matching v*, and its upload
+# waits for the owner to approve it: open the run, then Review deployments > Approve and deploy.
 # Each action is pinned to an exact commit (the comment says which version); Dependabot
 # (.github/dependabot.yml) proposes the updates.
 name: publish
