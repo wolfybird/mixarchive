@@ -1,7 +1,9 @@
 # Builds the package and installs it the way a new user would (a fresh environment, no
 # extras, nothing from the checkout), then checks it runs: on Windows, macOS and Linux, on
-# the oldest and newest Python it supports. On Python 3.10, pip must refuse it and a clone
-# run must say to upgrade.
+# the oldest and newest Python it supports. On macOS the oldest runs on an Intel Mac and the
+# newest on Apple silicon: both kinds of Mac get tested, and fewer jobs wait for GitHub's
+# Apple-silicon machines, which are often all busy. On Python 3.10, pip must refuse it and a
+# clone run must say to upgrade.
 # Each action is pinned to an exact commit (the comment says which version); Dependabot
 # (.github/dependabot.yml) proposes the updates.
 name: build
@@ -21,6 +23,12 @@ jobs:
       matrix:
         os: [windows-latest, macos-latest, ubuntu-latest]
         python: ["3.11", "3.14"]
+        exclude:
+          - os: macos-latest
+            python: "3.11"
+        include:
+          - os: macos-15-intel    # GitHub's last Intel Mac runner; standalone.yml builds the Intel app on it too
+            python: "3.11"
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
