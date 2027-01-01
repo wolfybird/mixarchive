@@ -1,8 +1,8 @@
 """Is a newer mixarchive or yt-dlp out, and how to get it. PyPI is asked at most once a day (and
 whenever the About panel's Check for updates is pressed); settings.json's check_updates turns
-the daily check off. Updating runs pip in the environment each one lives in: yt-dlp on every
-install that has pip, mixarchive on pip and pipx installs. The standalone app can't replace
-itself or the yt-dlp inside it, so it gets a link to the newest download instead."""
+the daily check off. Updating runs pip in the environment each one lives in: yt-dlp when it's
+mixarchive's own or a virtual environment's, mixarchive on pip and pipx installs. The standalone
+app can't replace itself or the yt-dlp inside it, so it gets a link to the newest download instead."""
 import importlib.util
 import json
 import os
@@ -45,12 +45,23 @@ def latest(name, timeout=6):
         return json.load(r)["info"]["version"]
 
 
+def _scripts_dirs():
+    """Where pip puts this environment's programs: beside this Python, its scripts folder, and the
+    user scripts folder of pip install --user (when this Python reads the user site)."""
+    dirs = [os.path.dirname(sys.executable), sysconfig.get_path("scripts")]
+    if site.ENABLE_USER_SITE:
+        try:
+            dirs.append(sysconfig.get_path("scripts", sysconfig.get_preferred_scheme("user")))
+        except (KeyError, ValueError):
+            pass
+    return {os.path.normcase(os.path.abspath(d)) for d in dirs if d}
+
+
 def _own_ytdlp(s):
     """s["ytdlp"] is the yt-dlp that came with this mixarchive (same environment, or the app's)."""
     if FROZEN:
         return s["ytdlp"] == console_python()
-    where = os.path.normcase(os.path.dirname(os.path.abspath(s["ytdlp"])))
-    return where in {os.path.normcase(d) for d in (os.path.dirname(sys.executable), sysconfig.get_path("scripts")) if d}
+    return os.path.normcase(os.path.dirname(os.path.abspath(s["ytdlp"]))) in _scripts_dirs()
 
 
 def ytdlp_version(s=None):
@@ -91,7 +102,8 @@ def _user_site(module_dir):
 
 def ytdlp_update_cmd(s=None):
     """The command that updates the yt-dlp mixarchive runs, or None where this install can't:
-    the app (its yt-dlp is built in), or a yt-dlp without a Python beside it."""
+    the app (its yt-dlp is built in), or a yt-dlp from outside this environment that isn't a
+    virtual environment's (pip mustn't change a system's or a package manager's Python)."""
     s = s or settings()
     if FROZEN:
         return None
@@ -99,13 +111,12 @@ def ytdlp_update_cmd(s=None):
         py = console_python()
         spec = importlib.util.find_spec("yt_dlp")
         user = bool(spec and spec.submodule_search_locations and _user_site(list(spec.submodule_search_locations)[0]))
-    else:                               # settings.json names a yt-dlp in another environment
+    else:                               # settings.json names it, or it's the one on PATH
         folder = os.path.dirname(os.path.abspath(s["ytdlp"]))
-        py = next((p for p in (os.path.join(folder, "python" + EXE), os.path.join(os.path.dirname(folder), "python" + EXE))
-                   if os.path.isfile(p)), None)
-        user = False
-        if not py:
+        py = os.path.join(folder, "python" + EXE)      # a venv's: <venv>/bin or <venv>\Scripts
+        if not (os.path.isfile(py) and os.path.isfile(os.path.join(os.path.dirname(folder), "pyvenv.cfg"))):
             return None
+        user = False
     return [py, "-m", "pip", "install", "--upgrade", *(["--user"] if user else []), "yt-dlp[default]"]
 
 
@@ -196,5 +207,6 @@ def how_to_update(state):
                              else "close mixarchive, then run: pipx upgrade mixarchive")
     if state["ytdlp"]["newer"] and not ytdlp_update_cmd():
         out["ytdlp"] = (f"the app has yt-dlp built in: the newest app comes with a newer one ({RELEASES})"
-                        if kind == "app" else "update the yt-dlp settings.json names, the way it was installed")
+                        if kind == "app" else f"update the yt-dlp mixarchive uses ({settings()['ytdlp']}) "
+                        "the way it was installed")
     return out

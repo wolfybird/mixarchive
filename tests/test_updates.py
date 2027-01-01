@@ -3,6 +3,7 @@ import contextlib
 import io
 import os
 import sys
+import sysconfig
 import tempfile
 import time
 import unittest
@@ -103,13 +104,37 @@ class UpdateCommands(unittest.TestCase):
         self.assertEqual(cmd[1:5], ["-m", "pip", "install", "--upgrade"])
         self.assertEqual(cmd[-1], "yt-dlp[default]")
 
-    def test_another_ytdlp_updates_with_the_python_beside_it(self):
+    def test_another_ytdlp_updates_only_in_its_virtual_environment(self):
         with tempfile.TemporaryDirectory() as d:
-            exe = os.path.join(d, "yt-dlp" + updates.EXE)
+            folder = os.path.join(d, "env", "Scripts" if os.name == "nt" else "bin")
+            os.makedirs(folder)
+            exe = os.path.join(folder, "yt-dlp" + updates.EXE)
             self.assertIsNone(updates.ytdlp_update_cmd({"ytdlp": exe}))       # no Python there
-            py = os.path.join(d, "python" + updates.EXE)
+            py = os.path.join(folder, "python" + updates.EXE)
             open(py, "w").close()
+            # a system's or a package manager's Python (/usr/bin): pip mustn't change it
+            self.assertIsNone(updates.ytdlp_update_cmd({"ytdlp": exe}))
+            open(os.path.join(d, "env", "pyvenv.cfg"), "w").close()
             self.assertEqual(updates.ytdlp_update_cmd({"ytdlp": exe})[0], py)
+
+    def test_a_pip_install_user_ytdlp_updates_with_user(self):
+        exe = os.path.join(sysconfig.get_path("scripts", sysconfig.get_preferred_scheme("user")), "yt-dlp" + updates.EXE)
+        in_user_site = mock.Mock(submodule_search_locations=[os.path.join(updates.site.getusersitepackages(), "yt_dlp")])
+        with mock.patch.object(updates.site, "ENABLE_USER_SITE", True), \
+                mock.patch.object(updates.importlib.util, "find_spec", return_value=in_user_site):
+            cmd = updates.ytdlp_update_cmd({"ytdlp": exe})
+        self.assertEqual(cmd[0], updates.console_python())
+        self.assertIn("--user", cmd)
+        with mock.patch.object(updates.site, "ENABLE_USER_SITE", False):     # a venv doesn't read it
+            self.assertIsNone(updates.ytdlp_update_cmd({"ytdlp": exe}))
+
+    def test_a_ytdlp_it_can_not_update_is_named(self):
+        state = {"install": "pip", "mixarchive": {"newer": False}, "ytdlp": {"newer": True}}
+        with mock.patch.object(updates, "ytdlp_update_cmd", return_value=None), \
+                mock.patch.object(updates, "settings", return_value={"ytdlp": "/usr/bin/yt-dlp"}):
+            how = updates.how_to_update(state)
+        self.assertIn("/usr/bin/yt-dlp", how["ytdlp"])
+        self.assertNotIn("settings.json", how["ytdlp"])
 
     def test_mixarchive_updates_itself_only_on_pip_and_pipx(self):
         self.enterContext(mock.patch.object(updates, "SELF_UPDATE", True))

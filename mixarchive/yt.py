@@ -13,8 +13,9 @@ from .util import APP_DIR, EXE, save_json, settings, ytdlp_cmd
 # yt-dlp's .info.json keeps every link YouTube offered: each stream's, each caption's. Those links
 # are signed for the IP address that asked for them (an ip= parameter) and expire within hours, so
 # they're of no use later and only give away where the download came from. The automatic captions
-# alone are most of the file. mixarchive drops them all as soon as yt-dlp writes the file; the
-# formats keep only what describes them (it reads format_id and abr).
+# alone are most of the file. mixarchive drops them all once yt-dlp has written the file (in a
+# batch, as it moves on to the next video); the formats keep only what describes them (it reads
+# format_id and abr).
 INFO_DROP = ("automatic_captions", "subtitles", "requested_subtitles", "requested_formats",
              "requested_downloads", "url", "manifest_url", "fragment_base_url", "fragments",
              "http_headers", "cookies")
@@ -264,11 +265,12 @@ def _maybe_outdated(line):
           "this one.\n   Update it: mixarchive upgrade --ytdlp (in the app: About > Check for updates)", flush=True)
 
 
-def _run(args, check=False, log=None, total=None, s=None):
+def _run(args, check=False, log=None, total=None, s=None, on_video=None):
     """yt-dlp with args, signed in as s says (default: settings.json). log: a file path to stream
     yt-dlp's output to (long batch runs); with total, an "  i/total singles" line goes to stdout
     as each video starts, counting the ones before it as done (the GUI's progress bar), and
-    total/total at the end. Otherwise its output is returned (check: RuntimeError if it failed).
+    total/total at the end; on_video(n) is called there too: yt-dlp is done with the batch's
+    first n videos. Otherwise its output is returned (check: RuntimeError if it failed).
     Either way yt-dlp is stopped at the first line after which every request would fail
     (_refusal), so a batch or a list of videos never asks for the next one: YouTube's bot
     check raises Blocked, cookies it can't read SignInFailed."""
@@ -292,8 +294,14 @@ def _run(args, check=False, log=None, total=None, s=None):
                     if stop:                  # the rest of the batch would get the same answer
                         p.kill()
                         break
-                    if total and "Extracting URL" in line:   # one per video in the batch file
-                        print(f"    {min(started, total)}/{total} singles", flush=True)
+                    if "Extracting URL" in line:     # one per video in the batch file
+                        if on_video:
+                            try:
+                                on_video(started)
+                            except Exception:     # a clean-up never stops the downloads
+                                pass
+                        if total:
+                            print(f"    {min(started, total)}/{total} singles", flush=True)
                         started += 1
                 p.wait()
             except BaseException:     # a full disk, Ctrl+C: don't leave yt-dlp downloading on
@@ -438,13 +446,13 @@ def clean_info(path, write=True):
 
 
 def _strip_links(path):
-    """clean_info right after yt-dlp wrote the file. A file another program holds open stays as it
-    is for now (`mixarchive clean-info` does it later): never a reason to fail or hide a download's
-    own outcome, such as the bot check."""
+    """clean_info right after yt-dlp wrote the file; True once it's clean. A file another program
+    holds open stays as it is for now (`mixarchive clean-info` does it later): never a reason to
+    fail or hide a download's own outcome, such as the bot check."""
     try:
-        clean_info(path)
+        return clean_info(path) is not None
     except OSError:
-        pass
+        return False
 
 
 def fetch_info(video_id, dest_dir, comments=True):
@@ -522,11 +530,18 @@ def download_batch(video_ids, dest_dir, info_dir, log, fmt=AUDIO_FORMAT, client=
             "-a", todo]
     if client:
         args += ["--extractor-args", f"youtube:player_client={client}"]
+    ids, clean = list(video_ids), set()
+
+    def strip_done(n=len(ids)):
+        """The info files of the batch's first n videos, which yt-dlp is done with: as it moves on to
+        the next one (the GUI's Stop ends this process at once, with no finally), then all of them."""
+        for vid in ids[:n]:
+            if vid not in clean and _strip_links(os.path.join(info_dir, f"{vid}.info.json")):
+                clean.add(vid)
     try:
-        return _run(args, log=log, total=len(video_ids)).returncode
+        return _run(args, log=log, total=len(ids), on_video=strip_done).returncode
     finally:                                # also when the bot check stops the batch
-        for vid in video_ids:
-            _strip_links(os.path.join(info_dir, f"{vid}.info.json"))
+        strip_done()
 
 
 def test_sign_in(s=None):

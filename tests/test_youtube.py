@@ -92,6 +92,19 @@ class BotCheck(unittest.TestCase):
                 self.assertNotIn("bbbbbbbbbbb", fh.read())     # the next video was never asked for
         self.assertIn("not a bot", str(caught.exception))
 
+    def test_a_batch_says_when_it_is_done_with_each_video(self):
+        conf, popen, runs = ytdlp(["[youtube] Extracting URL: aaaaaaaaaaa\n", "[download] 100%\n",
+                                   "[youtube] Extracting URL: bbbbbbbbbbb\n"])
+        done = []
+
+        def on_video(n):
+            done.append(n)
+            raise ValueError("a clean-up that fails")       # never stops the downloads
+        with tempfile.TemporaryDirectory() as d, conf, popen, mock.patch("sys.stdout", io.StringIO()):
+            yt._run(["-a", "batch.txt"], log=os.path.join(d, "fetch.log"), total=2, on_video=on_video)
+        self.assertEqual(done, [0, 1])
+        self.assertFalse(runs[0].killed)
+
     def test_a_batch_carries_on_past_a_title_that_says_it(self):
         conf, popen, runs = ytdlp(["[download] Destination: x\\Confirm You're Not A Bot [abcdefghijk].opus\n"])
         with tempfile.TemporaryDirectory() as d, conf, popen:
