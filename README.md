@@ -1,4 +1,9 @@
-# mixarchive
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/wolfybird/mixarchive/main/docs/img/logo-dark.png">
+    <img alt="mixarchive" src="https://raw.githubusercontent.com/wolfybird/mixarchive/main/docs/img/logo-light.png" width="364">
+  </picture>
+</h1>
 
 Archive YouTube channels, playlists and long mixes (DJ sets, compilations, mixed CDs) as
 tagged, level-matched, cover-art-equipped tracks, and put them straight into rekordbox as
@@ -691,7 +696,8 @@ mixarchive is built on other people's work, and wouldn't exist without it:
 - [Modland](https://ftp.modland.com)'s module index and
   [libopenmpt](https://lib.openmpt.org/libopenmpt/) for the MOD renders.
 - The fonts' designers: Inter, Inter Tight, JetBrains Mono and Space Mono in the GUI, and
-  Archivo and IBM Plex in the guide.
+  Archivo and IBM Plex in the guide. The logo is drawn from Cyberwave 2000 by HipFonts (the
+  icon and the name in the app) and Zen Dots by Yoshimichi Ohira (the name everywhere else).
 
 Thank you to everyone who works on them.
 
@@ -719,5 +725,7 @@ build) and libopenmpt (BSD-3-Clause) are installed separately. The downloadable 
 these Python packages, Python itself, a GPL build of FFmpeg and PyInstaller's bootloader, and
 lists every one with its licence text in the `THIRD-PARTY-NOTICES.txt` that comes with it. The fonts are under the SIL
 Open Font Licence and load from Google Fonts, with system fonts as the fallback offline.
+The logo's letters are outlines drawn from Cyberwave 2000 (HipFonts, licensed for the logo) and
+Zen Dots (SIL Open Font Licence); neither font file is included.
 Skins keep their artists' own terms. The default skin is the one piece of someone else's work
 that ships inside mixarchive (see [GUI](#gui)).

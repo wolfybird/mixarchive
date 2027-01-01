@@ -63,6 +63,11 @@ body { margin: 0; background: var(--bg); color: var(--ink);
 header { display: flex; align-items: center; gap: 12px; padding: 12px 20px; background: var(--panel);
   border-bottom: var(--bw) solid var(--line); position: sticky; top: 0; z-index: 5; flex-wrap: wrap; }
 header h1 { font-size: 17px; margin: 0 8px 0 0; letter-spacing: .2px; }
+/* the name is a picture (brand.js) at the size of the text it replaces. The music folder's path gives way,
+   shortened with an ellipsis, so the header stays on one row */
+[data-skin=winamp] header h1, [data-skin=wmp] header h1 { font-size: 16px; }
+header .spacer { flex: 0 0 0; }
+#libRoot { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; }
 .skinpick { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); }
 .skinpick select { width: auto; padding: 3px 6px; }
 .seg { display: inline-flex; border: var(--bw) solid var(--line); border-radius: var(--radius-ctl); overflow: hidden; }
@@ -258,7 +263,7 @@ kbd { font: 12px var(--mono); background: var(--chip); padding: 1px 5px; border-
 [data-skin=field] header h1, [data-skin=field] nav button, [data-skin=field] button.btn, [data-skin=field] th,
 [data-skin=field] .pill, [data-skin=field] .kind, [data-skin=field] .step .n, [data-skin=field] .stat .l {
   font-family: var(--mono); text-transform: lowercase; }
-[data-skin=field] header h1 { font-size: 16px; font-weight: 700; letter-spacing: -.02em; }
+[data-skin=field] header h1 { font-size: 15px; font-weight: 700; letter-spacing: -.02em; }
 [data-skin=field] .card, [data-skin=field] .step { box-shadow: inset 0 0 0 1px var(--frame); border: 0; }
 [data-skin=field] button.btn { background: var(--key); color: var(--ink); border: 0; font-weight: 700; font-size: 11.5px;
   padding: 8px 12px; box-shadow: 0 3px 0 var(--key-shadow); }
@@ -337,7 +342,7 @@ kbd { font: 12px var(--mono); background: var(--chip); padding: 1px 5px; border-
 </head>
 <body>
 <header>
-  <h1>mixarchive</h1>
+  <h1 data-brand="name">mixarchive</h1>
   <span class="pill" id="rbPill"><span class="dot"></span><span>rekordbox …</span></span>
   <span class="pill" id="jobPill"><span class="dot"></span><span>idle</span></span>
   <button type="button" class="pill" id="monPill"><span class="dot"></span><span>copies …</span></button>
@@ -606,7 +611,7 @@ kbd { font: 12px var(--mono); background: var(--chip); padding: 1px 5px; border-
 </div>
 <div id="toast" role="alert" hidden></div>
 
-<script>for (const f of ["/progress.js", "/about.js", "/places.js"]) { const s = document.createElement("script"); s.src = f + location.search; document.head.append(s); }</script>
+<script>for (const f of ["/brand.js", "/progress.js", "/about.js", "/places.js"]) { const s = document.createElement("script"); s.src = f + location.search; document.head.append(s); }</script>
 <script>
 (() => {
   const token = new URLSearchParams(location.search).get("t") || "";

@@ -25,7 +25,8 @@ button:disabled { opacity: .35; cursor: not-allowed; }
 header { position: sticky; top: 0; z-index: 5; background: var(--black); color: var(--white); }
 .bar { display: flex; align-items: stretch; border-bottom: 1px solid var(--white); min-height: 42px; }
 .logo { display: grid; place-items: center; width: 42px; border-right: 1px solid var(--white); text-decoration: none; }
-.logo span { border: 2px solid var(--white); font: italic 900 12px/1 "Arial Narrow", "Bahnschrift Condensed", Arial, sans-serif; padding: 3px 3px 2px; }
+.logo span { border: 2px solid var(--white); font: italic 900 10.5px/1 "Arial Narrow", "Bahnschrift Condensed", Arial, sans-serif; padding: 5px 3px; }
+.logo span svg { display: block; }                 /* the boxed MA (brand.js) */
 nav { display: flex; flex-wrap: wrap; align-items: center; padding: 0 6px; flex: 1; }
 nav a { text-decoration: none; padding: 11px 10px; font-weight: 700; font-size: 14.5px; white-space: nowrap; }
 nav a sup { font: 400 9.5px ui-monospace, Menlo, Consolas, monospace; margin-right: 4px; color: #8a8a8a; vertical-align: 3px; }
@@ -159,7 +160,7 @@ pre#logOut { background: var(--black); color: #ddd; padding: 16px; min-height: 5
 <body>
 <header>
   <div class="bar">
-    <a class="logo" href="#" data-go="home" aria-label="mixarchive home"><span>MX</span></a>
+    <a class="logo" href="#" data-go="home" aria-label="mixarchive home"><span data-brand="ma">MX</span></a>
     <nav aria-label="Workflow">
       <a href="#" data-go="home">Library</a>
       <a href="#" data-go="add" data-step="add"><sup>01</sup>Add</a>
@@ -257,6 +258,6 @@ pre#logOut { background: var(--black); color: #ddd; padding: 16px; min-height: 5
   </section>
 </main>
 <div id="toast" hidden role="status"></div>
-<script>for (const f of ["/progress.js", "/skin.js", "/about.js"]) { const s = document.createElement("script"); s.src = f + location.search; s.async = false; document.body.append(s); }</script>
+<script>for (const f of ["/brand.js", "/progress.js", "/skin.js", "/about.js"]) { const s = document.createElement("script"); s.src = f + location.search; s.async = false; document.body.append(s); }</script>
 </body>
 </html>

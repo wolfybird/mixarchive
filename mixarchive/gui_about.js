@@ -37,6 +37,7 @@
     ["PyPI", "https://pypi.org/project/mixarchive/"], ["Ko-fi", "https://ko-fi.com/rfrank"],
     ["Buy Me a Coffee", "https://buymeacoffee.com/wolfybird"], ["Licence: GPL-3.0", REPO + "/blob/main/LICENSE"]];
   const INSTALL = { clone: "a clone of the repository", pip: "pip", pipx: "pipx", app: "the standalone app" };
+  const NAME = () => (window.MXBRAND ? MXBRAND.html("name") : "mixarchive");     // the name as a picture (brand.js)
 
   const css = document.createElement("style");
   css.textContent = `
@@ -101,7 +102,7 @@ dialog.mxa::backdrop { background: #0008; }
     const checked = u.checked ? new Date(u.checked * 1000).toLocaleString() : "never";
     const empty = a.collections === 0;
     dlg.innerHTML = `
-<div class="mxa-head"><div class="mxa-title" role="heading" aria-level="2">mixarchive</div><span class="mxa-muted">${esc(a.version)}</span>
+<div class="mxa-head"><div class="mxa-title" role="heading" aria-level="2">${NAME()}</div><span class="mxa-muted">${esc(a.version)}</span>
   <span class="mxa-grow"></span><button type="button" data-close aria-label="Close">Close</button></div>
 <div class="mxa-sec"><div class="mxa-label">Updates</div>
   ${versionLine("mixarchive", u.mixarchive, a.can_update.mixarchive, a.how.mixarchive, "mixarchive")}
@@ -122,6 +123,7 @@ dialog.mxa::backdrop { background: #0008; }
 <div class="mxa-sec"><div class="mxa-label">Made by</div><ul>${MADE_BY.map(([n, h, url, what]) =>
     `<li><b>${esc(n)}</b> (${link(h, url)}): ${esc(what)}</li>`).join("")}</ul></div>
 <div class="mxa-sec"><div class="mxa-label">Built on</div><ul class="mxa-small">${BUILT_ON.map(([n, url, what]) => `<li>${link(n, url)}: ${esc(what)}</li>`).join("")}</ul>
+  <p class="mxa-small" style="margin:8px 0 0">Logo fonts: Cyberwave 2000 by HipFonts · Zen Dots by Yoshimichi Ohira.</p>
   <p class="mxa-small mxa-muted" style="margin:8px 0 0">Thank you to everyone who works on them.</p></div>
 <div class="mxa-sec"><div class="mxa-label">Links</div><div class="mxa-links">${LINKS.map(([t, url]) => link(t, url)).join("")}</div>
   <p class="mxa-small mxa-muted" style="margin:10px 0 0">Questions, ideas or something broken: ${link("report a problem on GitHub", REPO + "/issues/new")}.</p></div>`;
@@ -150,7 +152,7 @@ dialog.mxa::backdrop { background: #0008; }
   btn.addEventListener("click", async () => {
     try { await load(); render(); }
     catch (e) {         // the server stopped, say: the panel says so instead of staying shut
-      dlg.innerHTML = `<div class="mxa-head"><div class="mxa-title">mixarchive</div><span class="mxa-grow"></span><button type="button" data-close>Close</button></div>
+      dlg.innerHTML = `<div class="mxa-head"><div class="mxa-title">${NAME()}</div><span class="mxa-grow"></span><button type="button" data-close>Close</button></div>
 <div class="mxa-sec mxa-warn">Couldn't load this panel: ${esc(e.message)}</div>`;
     }
     dlg.showModal();

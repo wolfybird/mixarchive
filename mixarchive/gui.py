@@ -36,7 +36,7 @@ PAGES = {"/": ("gui.html", "text/html"), "/music": ("gui_music.html", "text/html
          "/radio": ("gui_radio.html", "text/html"), "/panel": ("gui_panel.html", "text/html"),
          "/hybrid": ("gui_hybrid.html", "text/html"), "/skin.js": ("gui_skin.js", "text/javascript"),
          "/progress.js": ("gui_progress.js", "text/javascript"), "/about.js": ("gui_about.js", "text/javascript"),
-         "/places.js": ("gui_places.js", "text/javascript")}
+         "/places.js": ("gui_places.js", "text/javascript"), "/brand.js": ("gui_brand.js", "text/javascript")}
 COMMANDS = {"add", "update", "run", "resolve", "tracklists", "fetch", "art", "split", "status",
             "verify", "rbsync", "files", "merge", "list", "monitor", "youtube", "upgrade"}
 MONITOR_REPORT = os.path.join(APP_DIR, "cache", "monitor", "report.json")    # rbmonitor.py writes it

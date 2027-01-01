@@ -21,7 +21,7 @@ button:disabled { opacity: .35; cursor: not-allowed; }
 
 /* header: wordmark + icon nav items with micro sublabels */
 header { display: flex; align-items: flex-start; gap: 28px; padding: 22px 32px 10px; flex-wrap: wrap; }
-.mark { font-size: 19px; line-height: 1.05; text-decoration: none; margin-right: 10px; }
+.mark { font-size: 16px; line-height: 1.05; text-decoration: none; margin-right: 10px; }
 nav { display: flex; gap: 26px; flex-wrap: wrap; flex: 1; }
 nav a { display: grid; grid-template-columns: 28px auto; column-gap: 8px; text-decoration: none; opacity: .62; }
 nav a:hover, nav a[aria-current] { opacity: 1; }
@@ -152,7 +152,7 @@ pre#logOut { background: var(--screen); color: #ddd; border-radius: 10px; paddin
 </head>
 <body>
 <header>
-  <a class="mark" href="#" data-go="home">mix<br>archive</a>
+  <a class="mark" href="#" data-go="home" data-brand="stacked" aria-label="mixarchive home">mix<br>archive</a>
   <nav aria-label="Workflow">
     <a href="#" data-go="home"><svg viewBox="0 0 28 28" aria-hidden="true"><rect x="3" y="3" width="9" height="9"/><rect x="16" y="3" width="9" height="9"/><rect x="3" y="16" width="9" height="9"/><rect x="16" y="16" width="9" height="9"/></svg><b>library</b><span class="tiny" data-lib-size></span></a>
     <a href="#" data-go="add" data-step="add"><svg viewBox="0 0 28 28" aria-hidden="true"><circle cx="14" cy="14" r="11"/><path d="M14 8v12M8 14h12"/></svg><b>add</b><span class="tiny">01 · links in<br><span data-count="add"></span></span></a>
@@ -243,6 +243,6 @@ pre#logOut { background: var(--screen); color: #ddd; border-radius: 10px; paddin
   </section>
 </main>
 <div id="toast" hidden role="status"></div>
-<script>for (const f of ["/progress.js", "/skin.js", "/about.js"]) { const s = document.createElement("script"); s.src = f + location.search; s.async = false; document.body.append(s); }</script>
+<script>for (const f of ["/brand.js", "/progress.js", "/skin.js", "/about.js"]) { const s = document.createElement("script"); s.src = f + location.search; s.async = false; document.body.append(s); }</script>
 </body>
 </html>

@@ -25,6 +25,8 @@ aside { grid-area: side; display: flex; flex-direction: column; gap: 8px; min-he
 .box { background: var(--panel); border-radius: var(--r); }
 .brand { display: flex; align-items: center; gap: 10px; padding: 18px 18px 8px; font-weight: 700; font-size: 17px; letter-spacing: -.2px; }
 .brand i { width: 26px; height: 26px; border-radius: 7px; background: linear-gradient(135deg, var(--accent), #ff9a5a); display: grid; place-items: center; font-style: normal; font-size: 14px; }
+.brand i:has(svg) { background: none; }
+.brand i svg { display: block; width: 100%; height: 100%; }     /* the icon's tile (brand.js) */
 .nav { padding: 6px 8px 10px; }
 .nav button { display: flex; align-items: center; gap: 14px; width: 100%; padding: 9px 12px; border: 0; background: none;
   border-radius: 8px; color: var(--muted); font-weight: 600; text-align: left; }
@@ -180,7 +182,7 @@ footer { grid-area: bar; display: grid; grid-template-columns: minmax(180px, 1fr
 <body>
 <aside>
   <div class="box">
-    <div class="brand"><i aria-hidden="true">▶</i>mixarchive</div>
+    <div class="brand"><i aria-hidden="true" data-brand="tile">▶</i><span data-brand="name">mixarchive</span></div>
     <nav class="nav" aria-label="Main">
       <button data-go="home" aria-current="page"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 3 3 10v11h6v-6h6v6h6V10z"/></svg>Home</button>
       <button data-go="add"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>Add sources</button>
@@ -263,7 +265,7 @@ footer { grid-area: bar; display: grid; grid-template-columns: minmax(180px, 1fr
 
 <div id="log" role="region" aria-label="Command output"><header><span id="logTitle">Output</span><span class="spacer"></span><button class="icon" id="logClose" aria-label="Close">✕</button></header><pre id="logOut"></pre></div>
 <div id="toast" hidden role="status"></div>
-<script>for (const f of ["/progress.js", "/about.js"]) { const s = document.createElement("script"); s.src = f + location.search; document.head.append(s); }</script>
+<script>for (const f of ["/brand.js", "/progress.js", "/about.js"]) { const s = document.createElement("script"); s.src = f + location.search; document.head.append(s); }</script>
 <script>
 (() => {
   const token = new URLSearchParams(location.search).get("t") || "";
