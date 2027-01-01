@@ -12,8 +12,10 @@ from mixarchive import cli
 from mixarchive.split import track_name
 
 
-def fake_split_mix(calls, fail=()):
-    """Stands in for split_mix (ffmpeg): writes each track file and the full mix, returns rows."""
+def fake_split_mix(calls, fail=(), stop=()):
+    """Stands in for split_mix (ffmpeg): writes each track file and the full mix, returns rows.
+    A mix in fail fails before it writes anything; one in stop is stopped once its files are
+    on disk (the last of them half written, as far as any run can tell)."""
     def split_mix(mix, tracks, src, out_root, fmt, art_dir=None, mains=False, dry_run=False, log=print, norm=None):
         calls.append(mix["video_id"])
         if mix["video_id"] in fail:
@@ -32,6 +34,8 @@ def fake_split_mix(calls, fail=()):
             os.makedirs(os.path.dirname(dst), exist_ok=True)
             with open(dst, "wb") as fh:
                 fh.write(b"mp3")
+        if mix["video_id"] in stop:
+            raise RuntimeError("stopped")
         return rows
     return split_mix
 
@@ -68,11 +72,22 @@ class Split(unittest.TestCase):
         with open(os.path.join(self.root, "_mixarchive", "tracklists", f"{vid}.txt"), "w", encoding="utf-8") as fh:
             fh.write(f"@album: {album}\n" + "\n".join(lines) + "\n")
 
-    def split(self, force=False, fail=()):
+    def add_mix(self, vid, key, album, lines):
+        path = os.path.join(self.root, "_mixarchive", "sources.json")
+        with open(path) as fh:
+            sources = json.load(fh)
+        sources.append({"key": key, "video_id": vid, "kind": "mix", "original": f"{vid}.opus"})
+        with open(path, "w") as fh:
+            json.dump(sources, fh)
+        with open(os.path.join(self.root, f"{vid}.opus"), "wb") as fh:
+            fh.write(b"opus" * 100)
+        self.write_tracklist(vid, album, lines)
+
+    def split(self, force=False, fail=(), stop=()):
         a = argparse.Namespace(collection=self.root, only=None, force=force, kind=None, formats=None,
                                jobs=1, dry_run=False)
         self.calls.clear()
-        with mock.patch.object(cli, "split_mix", fake_split_mix(self.calls, fail)), \
+        with mock.patch.object(cli, "split_mix", fake_split_mix(self.calls, fail, stop)), \
                 contextlib.redirect_stdout(io.StringIO()):
             cli.cmd_split(a)
         return sorted(self.calls)
@@ -142,6 +157,34 @@ class Split(unittest.TestCase):
             files = fh.read()
         self.assertIn("02 - B - Deux.mp3", files)       # rekordbox sync reads these rows
         self.assertNotIn("02 - B - Two.mp3", files)
+        self.assertEqual(self.split(), ["bbbbbbbbbbb"])
+
+    def test_two_mixes_with_the_same_name_keep_each_others_tracks(self):
+        # another video with the same title: both mixes' tracks go to one folder
+        self.add_mix("ddddddddddd", "Mix One (again)", "Mix One", ["00:00 E - Five", "03:00 F - Six"])
+        self.assertEqual(self.split(), sorted([*self.MIXES, "ddddddddddd"]))
+        for name in ("01 - A - One.mp3", "02 - B - Two.mp3", "01 - E - Five.mp3", "02 - F - Six.mp3"):
+            self.assertTrue(os.path.exists(self.track("Mix One", name)), name)
+        self.assertEqual(self.split(), [])                  # nor does each run split them again
+        self.write_tracklist("ddddddddddd", "Mix One", ["00:00 E - Five", "03:00 F - Seven"])
+        self.assertEqual(self.split(), ["ddddddddddd"])
+        self.assertFalse(os.path.exists(self.track("Mix One", "02 - F - Six.mp3")))    # its own old name goes
+        self.assertTrue(os.path.exists(self.track("Mix One", "02 - F - Seven.mp3")))
+        self.assertTrue(os.path.exists(self.track("Mix One", "02 - B - Two.mp3")))     # the other mix's stay
+        self.assertEqual(self.split(), [])
+
+    def test_a_forced_split_stopped_partway_is_split_again(self):
+        self.split()
+        with self.assertRaises(RuntimeError):     # its key is unchanged, but its files were being replaced
+            self.split(force=True, stop=("aaaaaaaaaaa",))
+        self.assertIn("aaaaaaaaaaa", self.split())
+
+    def test_a_split_stopped_partway_is_split_again_without_a_record(self):
+        self.split()
+        os.remove(os.path.join(self.root, "_mixarchive", "splits.json"))     # as an older mixarchive left it,
+        os.remove(self.track("Mix Two", "01 - C - Three.mp3"))               # with a file missing
+        with self.assertRaises(RuntimeError):     # every file is newer than its inputs now: dates can't tell
+            self.split(stop=("bbbbbbbbbbb",))
         self.assertEqual(self.split(), ["bbbbbbbbbbb"])
 
 

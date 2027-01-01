@@ -69,18 +69,22 @@ class Move(unittest.TestCase):
         self.assertTrue(os.path.isfile(os.path.join(self.src, "mix.opus")))
         self.assertEqual(self.registered, [])
 
-    def test_files_that_appear_while_copying_keep_the_old_copy(self):
-        dest = os.path.join(self.tmp.name, "new", "jungle")
+    def test_files_that_appear_while_copying_keep_the_old_copy_and_its_registration(self):
         real_copy = shutil.copy2
+        for delete_old in (True, False):
+            with self.subTest(delete_old=delete_old):
+                dest = os.path.join(self.tmp.name, f"new-{delete_old}", "jungle")
+                late = os.path.join(self.src, f"late-{delete_old}.opus")
 
-        def copy_and_add(a, b):
-            with open(os.path.join(self.src, "late.opus"), "wb") as fh:     # e.g. a download still running
-                fh.write(b"late")
-            return real_copy(a, b)
-        with mock.patch.object(cli.shutil, "copy2", side_effect=copy_and_add):
-            with self.assertRaises(SystemExit):
-                self.move(dest)
-        self.assertTrue(os.path.isfile(os.path.join(self.src, "late.opus")))
+                def copy_and_add(a, b):
+                    with open(late, "wb") as fh:        # e.g. a download still running
+                        fh.write(b"late")
+                    return real_copy(a, b)
+                with mock.patch.object(cli.shutil, "copy2", side_effect=copy_and_add):
+                    with self.assertRaises(SystemExit):
+                        self.move(dest, delete_old=delete_old)
+                self.assertTrue(os.path.isfile(late))
+                self.assertEqual(self.registered, [])     # the copy hasn't got it: still the old one
 
     def test_without_delete_old_both_copies_stay(self):
         dest = os.path.join(self.tmp.name, "new", "jungle")

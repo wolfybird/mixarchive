@@ -35,6 +35,7 @@ import os
 import re
 import shutil
 import sys
+import threading
 from concurrent.futures import ThreadPoolExecutor
 
 from mutagen import File as MFile
@@ -593,21 +594,33 @@ def _split_before(c, mix, tracks, orig, files):
     return min(os.path.getmtime(p) for p in files) >= newest
 
 
-def _manifest_ids(c, fmt):
+def _manifest_rows(c, fmt):
     path = os.path.join(c.out_root, FORMATS[fmt][0], "tracklist.csv")
     if not os.path.exists(path):
-        return set()
+        return []
     with open(path, encoding="utf-8-sig") as fh:
-        return {r.get("video_id") for r in csv.DictReader(fh)}
+        return list(csv.DictReader(fh))
 
 
-def _drop_stale(track_files, ext):
-    """After a mix is split again: its folder's other files of this format are from an older tracklist."""
+def _manifest_ids(c, fmt):
+    return {r.get("video_id") for r in _manifest_rows(c, fmt)}
+
+
+def _path_key(p):
+    return os.path.normcase(os.path.normpath(p))
+
+
+def _drop_stale(c, fmt, track_files, splitting=frozenset()):
+    """After a mix is split again: the other files of this format in its folder are from an older
+    tracklist. Mixes with the same name share a folder, so a file another mix has (its rows in
+    tracklist.csv) or is making in this run (`splitting`, as _path_key) stays."""
     if not track_files:
         return
-    keep = {os.path.normcase(f) for f in track_files}
-    for p in glob.glob(os.path.join(glob.escape(os.path.dirname(track_files[0])), "*" + ext)):
-        if os.path.normcase(p) not in keep:
+    base = os.path.join(c.out_root, FORMATS[fmt][0])
+    keep = {_path_key(f) for f in track_files} | set(splitting) | \
+        {_path_key(os.path.join(base, r["file"])) for r in _manifest_rows(c, fmt) if r.get("file")}
+    for p in glob.glob(os.path.join(glob.escape(os.path.dirname(track_files[0])), "*" + FORMATS[fmt][1])):
+        if _path_key(p) not in keep:
             os.remove(p)
 
 
@@ -615,11 +628,11 @@ def cmd_split(a):
     """Cut + tag every mix whose files are missing or out of date. _mixarchive/splits.json keeps
     what each mix's files were made from, so a mix is split again only when that changes (or
     with --force); its old files are replaced only once it has split, so a stopped run never
-    leaves a mix without them."""
+    leaves a mix without them, and the next run splits again a mix it stopped partway."""
     c = open_collection(a.collection)
     fmts = a.formats.split(",") if a.formats else c.config["formats"]
     jobs = []
-    made = load_json(c.p("splits.json"), {})        # {format: {video id: _split_key}}
+    made = load_json(c.p("splits.json"), {})        # {format: {video id: _split_key, or None while splitting}}
     listed = {fmt: _manifest_ids(c, fmt) for fmt in fmts}
     current = 0
     for s in _selected(c, a):
@@ -655,19 +668,33 @@ def cmd_split(a):
         print(f"== {mix['album']}" + ("" if tracks else "   (no timed tracklist: full mix only)"))
         jobs += todo
     print(f"  {len({j[1]['video_id'] for j in jobs})} mix(es) to split, {current} up to date")
+    splitting, lock = {}, threading.Lock()          # lock: made and splits.json, shared with the jobs
+    for fmt, _mix, _tracks, _orig, _key, track_files in jobs:
+        splitting.setdefault(fmt, set()).update(_path_key(f) for f in track_files)
+
+    def record(fmt, vid, key):
+        with lock:
+            made[fmt][vid] = key
+            save_json(c.p("splits.json"), made)
+
+    def split_one(fmt, mix, tracks, orig):
+        if not a.dry_run:
+            # from here on its files are being replaced: until it has split, no run takes them as
+            # done, neither by --force's unchanged key nor by the dates of a mix split before the record
+            record(fmt, mix["video_id"], None)
+        return split_mix(mix, tracks, orig, c.out_root, fmt, art_dir=c.p("art"), mains=c.config["mains"],
+                         dry_run=a.dry_run, norm=c.config.get("normalize"))
+
     with ThreadPoolExecutor(max_workers=a.jobs) as pool:   # each job runs ffmpeg processes
-        futures = [(fmt, mix, key, track_files,
-                    pool.submit(split_mix, mix, tracks, orig, c.out_root, fmt, art_dir=c.p("art"),
-                                mains=c.config["mains"], dry_run=a.dry_run, norm=c.config.get("normalize")))
+        futures = [(fmt, mix, key, track_files, pool.submit(split_one, fmt, mix, tracks, orig))
                    for fmt, mix, tracks, orig, key, track_files in jobs]
         for i, (fmt, mix, key, track_files, fut) in enumerate(futures, 1):
             done = fut.result()
             if not a.dry_run:               # each mix as it finishes, so a stopped run loses only the rest
                 if done:
                     write_manifest(c.out_root, fmt, done)
-                _drop_stale(track_files, FORMATS[fmt][1])
-                made[fmt][mix["video_id"]] = key
-                save_json(c.p("splits.json"), made)
+                _drop_stale(c, fmt, track_files, splitting[fmt])
+                record(fmt, mix["video_id"], key)
             print(f"  {i}/{len(futures)} mixes split")
     if not a.dry_run:
         save_json(c.p("splits.json"), made)     # with the mixes kept as they were
@@ -1219,7 +1246,8 @@ def cmd_move(a):
     """Move a collection to a new root (e.g. another drive). Every path inside a
     collection is relative, so this is copy -> check sizes -> re-register; the old
     copy is removed only with --delete-old, once every file has been compared byte
-    for byte with its copy."""
+    for byte with its copy. Files that appeared in it while copying (a download still
+    running) stop it before it re-registers."""
     lib = library()
     name = a.collection if a.collection in lib else open_collection(a.collection).name
     src, dst = os.path.abspath(lib.get(name, a.collection)), os.path.abspath(a.dest)
@@ -1249,12 +1277,14 @@ def cmd_move(a):
                 raise SystemExit(f"  {f} differs from its copy - nothing changed, the old copy is kept")
             if i % 1000 == 0:
                 print(f"   {i}/{len(files)}")
+    new = sorted(set(_files_under(src)) - set(files))
+    if new:                                 # e.g. a download still running: the copy hasn't got them
+        raise SystemExit(f"  {len(new)} files appeared in {src} while copying, e.g. {new[:3]} - nothing changed, "
+                         f"'{name}' still points there. Run this again once nothing is writing to it: "
+                         f"it copies only what's missing.")
     register(name, dst)
     print(f"  {len(files)} files match; '{name}' now points to {dst}")
     if a.delete_old and os.path.isdir(src):
-        new = sorted(set(_files_under(src)) - set(files))
-        if new:
-            raise SystemExit(f"  {len(new)} files appeared in {src} while copying, e.g. {new[:3]} - old copy kept")
         _remove_tree(src)
         print(f"  removed {src}")
 

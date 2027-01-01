@@ -101,6 +101,26 @@ class CleanInfoFile(unittest.TestCase):
                 yt.download_batch(["abcdefghijk"], self.dir.name, self.dir.name, log=None)
         self.assertNotIn(IP, self.read())
 
+    def test_a_batch_cleans_each_file_as_it_moves_on_to_the_next_video(self):
+        # the GUI's Stop ends the batch's process at once, with no finally: by then a file must be clean
+        second = os.path.join(self.dir.name, "bcdefghijkl.info.json")
+        seen = {}
+
+        def run(args, on_video=None, **kw):
+            with open(second, "w", encoding="utf-8") as fh:     # yt-dlp is writing the second one...
+                fh.write('{"formats": [')
+            on_video(1)                                         # ...and is done with the first
+            seen["first"] = self.read()
+            with open(second, encoding="utf-8") as fh:
+                seen["second"] = fh.read()
+            return mock.Mock(returncode=0)
+        with mock.patch.object(yt, "_run", side_effect=run), \
+                mock.patch.object(yt, "settings", return_value={"ffmpeg": "ffmpeg", "slow_from": 0}), \
+                mock.patch.object(yt, "ffmpeg_location", return_value=[]):
+            yt.download_batch(["abcdefghijk", "bcdefghijkl"], self.dir.name, self.dir.name, log=None)
+        self.assertNotIn(IP, seen["first"])
+        self.assertEqual(seen["second"], '{"formats": [')     # never touched while it's being written
+
     def test_a_file_held_open_never_hides_the_batchs_outcome(self):
         with mock.patch.object(yt, "_run", side_effect=yt.Blocked("bot check")), \
                 mock.patch.object(yt, "settings", return_value={"ffmpeg": "ffmpeg", "slow_from": 0}), \

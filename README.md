@@ -100,9 +100,9 @@ copies with different folders (say, one from pip and one from a clone) each see 
 
 **Updating:** once a day mixarchive checks whether a newer mixarchive or yt-dlp is out, and the
 **About** button gets a dot when one is. About shows both versions, a **Check for updates**
-button, and an **Update** button for what this copy can update itself: yt-dlp on any install
-that has pip, and mixarchive itself on pip and pipx installs (then reopen it). The app has
-yt-dlp built in, so it gets a link to the newest app instead. `mixarchive upgrade` does the
+button, and an **Update** button for what this copy can update itself: the yt-dlp that came
+with it (or one in a virtual environment), and mixarchive itself on pip and pipx installs (then
+reopen it). The app has yt-dlp built in, so it gets a link to the newest app instead. `mixarchive upgrade` does the
 same from the command line (`--check` only looks, `--ytdlp` updates yt-dlp alone). When YouTube
 changes something and downloads start failing, a newer yt-dlp is usually the fix, before a new
 mixarchive is out, and a failing download says so. If every download fails with "Sign in to
@@ -672,9 +672,10 @@ and it connects only to:
 
 yt-dlp's info files (`_mixarchive\info\<id>.info.json`) list every stream link YouTube offered
 for a video, and each link is signed for the IP address that downloaded it. The automatic
-captions' links were most of each file. Since 0.3.6, mixarchive removes all those links as soon
-as yt-dlp writes a file. Nothing it reads is lost: titles, descriptions, chapters, comments and
-format details stay. For files from older versions, `mixarchive clean-info` reports how much it
+captions' links were most of each file. Since 0.3.6, mixarchive removes all those links once
+yt-dlp has written a file (in a batch, as it moves on to the next video). Nothing it reads is
+lost: titles, descriptions, chapters, comments and format details stay. For files from older
+versions, or the one a stopped download was writing, `mixarchive clean-info` reports how much it
 would remove, and `mixarchive clean-info --apply` removes it.
 
 ## Thanks
