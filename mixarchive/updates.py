@@ -45,11 +45,18 @@ def latest(name, timeout=6):
         return json.load(r)["info"]["version"]
 
 
+def _ytdlp_in_user_site():
+    """This Python's yt_dlp package is a pip install --user."""
+    spec = importlib.util.find_spec("yt_dlp")
+    return bool(spec and spec.submodule_search_locations and _user_site(list(spec.submodule_search_locations)[0]))
+
+
 def _scripts_dirs():
     """Where pip puts this environment's programs: beside this Python, its scripts folder, and the
-    user scripts folder of pip install --user (when this Python reads the user site)."""
+    user scripts folder when this Python's yt_dlp is a pip install --user (~/.local/bin is also every
+    other Python's and pipx's, so a yt-dlp there is this one's only then)."""
     dirs = [os.path.dirname(sys.executable), sysconfig.get_path("scripts")]
-    if site.ENABLE_USER_SITE:
+    if site.ENABLE_USER_SITE and _ytdlp_in_user_site():
         try:
             dirs.append(sysconfig.get_path("scripts", sysconfig.get_preferred_scheme("user")))
         except (KeyError, ValueError):
@@ -108,9 +115,7 @@ def ytdlp_update_cmd(s=None):
     if FROZEN:
         return None
     if _own_ytdlp(s):
-        py = console_python()
-        spec = importlib.util.find_spec("yt_dlp")
-        user = bool(spec and spec.submodule_search_locations and _user_site(list(spec.submodule_search_locations)[0]))
+        py, user = console_python(), _ytdlp_in_user_site()
     else:                               # settings.json names it, or it's the one on PATH
         folder = os.path.dirname(os.path.abspath(s["ytdlp"]))
         py = os.path.join(folder, "python" + EXE)      # a venv's: <venv>/bin or <venv>\Scripts

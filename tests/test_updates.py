@@ -128,6 +128,15 @@ class UpdateCommands(unittest.TestCase):
         with mock.patch.object(updates.site, "ENABLE_USER_SITE", False):     # a venv doesn't read it
             self.assertIsNone(updates.ytdlp_update_cmd({"ytdlp": exe}))
 
+    def test_a_ytdlp_in_the_shared_user_folder_is_not_taken_for_this_ones(self):
+        # ~/.local/bin is also pipx's and every other Python's: without this Python's own --user yt_dlp,
+        # a yt-dlp there is someone else's (no update from here, and its version is asked of it)
+        exe = os.path.join(sysconfig.get_path("scripts", sysconfig.get_preferred_scheme("user")), "yt-dlp" + updates.EXE)
+        with mock.patch.object(updates.site, "ENABLE_USER_SITE", True), \
+                mock.patch.object(updates.importlib.util, "find_spec", return_value=None):
+            self.assertFalse(updates._own_ytdlp({"ytdlp": exe}))
+            self.assertIsNone(updates.ytdlp_update_cmd({"ytdlp": exe}))
+
     def test_a_ytdlp_it_can_not_update_is_named(self):
         state = {"install": "pip", "mixarchive": {"newer": False}, "ytdlp": {"newer": True}}
         with mock.patch.object(updates, "ytdlp_update_cmd", return_value=None), \
