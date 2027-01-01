@@ -9,9 +9,11 @@ Archive YouTube channels, playlists and long mixes (DJ sets, compilations, mixed
 tagged, level-matched, cover-art-equipped tracks, and put them straight into rekordbox as
 playlists, ready to analyze and export to a USB stick for Pioneer DJ players.
 
-New here? Start with [`docs/guide.html`](docs/guide.html): how the pieces fit together
-from YouTube to the decks, setup, the day-to-day steps with screenshots, where the backups
-are and how to undo things. This README is the reference.
+[![Watch the mixarchive walkthrough on YouTube (11 minutes)](https://raw.githubusercontent.com/wolfybird/mixarchive/main/docs/img/walkthrough.png)](https://youtu.be/FwVTzx84aK8)
+
+New here? Watch the walkthrough above, then start with [`docs/guide.html`](docs/guide.html): how
+the pieces fit together from YouTube to the decks, setup, the day-to-day steps with screenshots,
+where the backups are and how to undo things. This README is the reference.
 
 > mixarchive is an independent project. It is not made, endorsed or supported by
 > AlphaTheta or Pioneer DJ; rekordbox, CDJ and XDJ are trademarks of their owners. It

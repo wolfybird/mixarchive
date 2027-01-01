@@ -41,6 +41,7 @@ rekordbox = ["pyrekordbox==0.5.0"]
 
 [project.urls]
 Homepage = "https://github.com/wolfybird/mixarchive"
+"Walkthrough video" = "https://youtu.be/FwVTzx84aK8"
 Issues = "https://github.com/wolfybird/mixarchive/issues"
 "Ko-fi" = "https://ko-fi.com/rfrank"
 "Buy Me a Coffee" = "https://buymeacoffee.com/wolfybird"

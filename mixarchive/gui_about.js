@@ -33,7 +33,8 @@
     ["the Internet Archive", "https://archive.org", "the Winamp and WMP skins, each its artist's work (the default is johnnyg0's)"],
     ["Modland", "https://ftp.modland.com", "and libopenmpt, for the MOD renders"],
   ];
-  const LINKS = [["GitHub", REPO], ["Report a problem", REPO + "/issues/new"], ["Releases", REPO + "/releases"],
+  const LINKS = [["GitHub", REPO], ["Walkthrough video", "https://youtu.be/FwVTzx84aK8"],
+    ["Report a problem", REPO + "/issues/new"], ["Releases", REPO + "/releases"],
     ["PyPI", "https://pypi.org/project/mixarchive/"], ["Ko-fi", "https://ko-fi.com/rfrank"],
     ["Buy Me a Coffee", "https://buymeacoffee.com/wolfybird"], ["Licence: GPL-3.0", REPO + "/blob/main/LICENSE"]];
   const INSTALL = { clone: "a clone of the repository", pip: "pip", pipx: "pipx", app: "the standalone app" };
